@@ -395,6 +395,8 @@ function recordLast() {
 
 function showResults(L, rec) {
   setMode('results');
+  $('combo').classList.remove('on');
+  $('feedback').className = 'feedback';
   const { sum, secs, usedCamera } = L;
   const stars = usedCamera ? starsFor(sum.score) : 0;
   $('stars').innerHTML = usedCamera ? '★'.repeat(stars) + `<span class="dim">${'★'.repeat(3 - stars)}</span>` : '';
