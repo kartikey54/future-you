@@ -25,9 +25,10 @@ const label = async (page, text) => page.evaluate((text) => {
   document.querySelector('.panel.you').appendChild(d);
 }, text);
 
-const times = {};
+const only = arg('only', '');
+const times = only ? JSON.parse(fs.readFileSync(`${out}/times.json`, 'utf8')) : {};
 // ---------- main desktop run ----------
-{
+if (!only || only === 'main') {
   const browser = await launch();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, permissions: ['camera'], recordVideo: { dir: out, size: { width: 1280, height: 720 } } });
   const page = await ctx.newPage();
@@ -85,7 +86,7 @@ const times = {};
 }
 
 // ---------- a real person (CC0 clip), blurred ----------
-{
+if (!only || only === 'real') {
   const browser = await launch(realClip);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, permissions: ['camera'], recordVideo: { dir: out, size: { width: 1280, height: 720 } } });
   const page = await ctx.newPage();
@@ -104,11 +105,14 @@ const times = {};
 }
 
 // ---------- phone layout, watch mode ----------
-{
+if (!only || only === 'phone') {
   const browser = await launch();
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, recordVideo: { dir: out, size: { width: 390, height: 844 } } });
   const page = await ctx.newPage();
+  page.on('pageerror', (e) => console.error('pageerror', String(e)));
+  page.on('console', (m) => m.type() === 'error' && console.error('console', m.text()));
   await page.goto(url, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelectorAll('.routine').length === 3, null, { timeout: 30000 });
   await page.waitForTimeout(3500);
   await page.tap('#start-watch');
   await page.waitForTimeout(9000);

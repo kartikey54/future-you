@@ -38,6 +38,7 @@ No camera, or not in the mood? Press **Just watch first** and Future You dances 
 - **Music made on the spot.** Each routine has its own song, composed in your browser from a seed (drums, bass, chords and a hook) and locked to the moves. No recordings, no licences.
 - **A fair match score.** The score compares the angle of each limb with the coach's. Limbs that move in a move count more, and a body that stays still while the coach moves gets little credit. The app learns your reaction lag, so following half a beat behind is not punished. Feedback words are kind: Perfect, Great, Good, Keep going.
 - **Levels and streaks.** Ten levels, from Day One You to Month One You. Each one unlocks something you can see. A day counts after 45 seconds of dancing. With the camera on, that is automatic. With it off, the app asks if you danced along, and trusts you. Your streak and level are stored only in your browser.
+- **Habit helpers.** The results card shows your last 14 days as dots, and **Remind me daily** saves a calendar reminder (an .ics file made on your device).
 - **Hands-free start.** Raise a hand above your head and the dance begins, so you never have to walk back to the keyboard.
 - **Make it yours.** Choose a build (Classic, Strong or Soft). Press **Match my colours** to dress Future You in your outfit colours, taken from one camera frame on your device and then forgotten.
 
@@ -95,7 +96,7 @@ There is no build step and no server. It is static files.
 
 ```bash
 git clone https://github.com/kartikey54/future-you && cd future-you
-python3 -m http.server 8741     # then open http://localhost:8741
+node e2e/serve.mjs 8741         # or any static server, then open http://localhost:8741
 npm install                     # only for the tests
 npm test                        # 15 unit tests
 ```
@@ -107,12 +108,14 @@ Everything below is from automated runs on a 2020 MacBook Air (M1), Chromium wit
 | Test | Result |
 |---|---|
 | Unit tests (`npm test`) | 15 pass: routines, pose maths, mirroring, scoring, smoothing, levels, music |
-| Rendered performer who follows the routine, as the camera | match score **80 to 81**, best combo 55, hands-free start worked |
+| Rendered performer that copies the coach exactly, as the camera (a best case, not a person) | match score **80 to 87**, best combo 55 to 66, hands-free start worked |
 | Same performer standing still | match score **15**, combo 0 |
 | Public-domain clip of a real dancer (not following our routine) | tracked in 99 to 100% of frames, score about 25 to 35 |
 | Frame rate while tracking | 60 fps, pose detection 11 to 14 ms per frame in the worker |
 | Requests to other sites during a full session | 0 |
 | Console errors (Chromium, Firefox, WebKit) | 0 |
+
+**Not tested yet:** real people over several days, and phones with the camera on. Those are next.
 
 The rendered performer (`e2e/synth.html`) is our own 3D figure dancing the routine on a plain background, recorded to video and fed to Chromium as a webcam. It lets us test the whole loop, from camera to score, with a known right answer. It is always labelled on screen. It stands in for a person in tests and in the demo video; it is not a claim about how real people score.
 
