@@ -120,6 +120,8 @@ function setMode(mode) {
 function updateFutureState() {
   let s = '';
   if (app.mode === 'intro') s = 'preview, dancing on its own';
+  else if (app.mode === 'results') s = 'where you are now';
+  else if (app.mode === 'setup' && !app.camera) s = 'waiting for your camera';
   else if (!app.camera) s = 'following the coach (camera off)';
   else if (app.presence < 0.5) s = 'looking for you…';
   else s = 'mirroring you live';
@@ -631,6 +633,7 @@ bind('s-skeleton', 'skeleton');
 $('s-volume').addEventListener('input', (e) => { settings.volume = Number(e.target.value); applySettings(); });
 document.querySelectorAll('input[name=build]').forEach((r) => r.addEventListener('change', () => { settings.build = r.value; applySettings(); }));
 $('btn-match-me').addEventListener('click', matchMyColours);
+$('btn-match-setup').addEventListener('click', matchMyColours);
 $('s-peek').addEventListener('change', (e) => { app.peek = e.target.checked; setMode(app.mode); });
 $('btn-reset').addEventListener('click', () => {
   if (!confirm('Reset your days, streak and level? This cannot be undone.')) return;

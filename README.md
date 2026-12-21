@@ -36,11 +36,13 @@ No camera, or not in the mood? Press **Just watch first** and Future You dances 
 - **Future You, live.** Pose tracking turns your camera into a 3D skeleton many times a second. Future You is rebuilt from the direction of each of your bones, so it keeps your moves but uses its own body. It is smoothed with a One Euro filter, so it feels calm and not jittery.
 - **A coach with original moves.** Eleven moves (March, Step Touch, Reach Up, Open Wide, Rainbow, Sky Punch, Knee Lift, Star Jack, Step Jack, Sway, Victory), written for this app as keyframes. Three routines: a one-minute taster, a 4-minute walking groove and a 3-minute dance.
 - **Music made on the spot.** Each routine has its own song, composed in your browser from a seed (drums, bass, chords and a hook) and locked to the moves. No recordings, no licences.
-- **A fair match score.** The score compares the angle of each limb with the coach's. Limbs that move in a move count more, and a body that stays still while the coach moves gets little credit. The app learns your reaction lag, so following half a beat behind is not punished. Feedback words are kind: Perfect, Great, Good, Keep going.
+- **A fair match score.** The score compares the angle of each limb with the coach's. Limbs that move in a move count more, and a body that stays still while the coach moves gets little credit. The app learns your reaction lag (up to three quarters of a second), so following a little behind is not punished. Feedback words are kind: Perfect, Great, Good, Keep going.
 - **Levels and streaks.** Ten levels, from Day One You to Month One You. Each one unlocks something you can see. A day counts after 45 seconds of dancing. With the camera on, that is automatic. With it off, the app asks if you danced along, and trusts you. Your streak and level are stored only in your browser.
 - **Habit helpers.** The results card shows your last 14 days as dots, and **Remind me daily** saves a calendar reminder (an .ics file made on your device).
 - **Hands-free start.** Raise a hand above your head and the dance begins, so you never have to walk back to the keyboard.
 - **Make it yours.** Choose a build (Classic, Strong or Soft). Press **Match my colours** to dress Future You in your outfit colours, taken from one camera frame on your device and then forgotten.
+
+![On a phone: the intro, a dance in watch mode, and the results card](docs/phone.jpg)
 
 ## Comfort and access
 

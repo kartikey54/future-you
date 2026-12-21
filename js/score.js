@@ -31,7 +31,7 @@ export function moveWeights(move, seated = false) {
   return w;
 }
 
-export const LAGS = [0, 0.12, 0.24, 0.36, 0.5, 0.75, 1.0]; // seconds people trail a coach by (beginners trail more)
+export const LAGS = [0, 0.12, 0.24, 0.36, 0.5, 0.75]; // seconds people trail a coach by (beginners trail more)
 
 export const GRADES = [
   { min: 0.82, word: 'Perfect', tone: 'perfect' },

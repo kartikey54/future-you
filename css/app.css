@@ -94,7 +94,9 @@ body.no-captions .cue-caption { visibility: hidden; }
 
 /* sheets */
 .sheet { position: absolute; left: calc(var(--pad) + 14px); bottom: calc(var(--pad) + 14px); width: min(620px, calc(50% - 1.5 * var(--pad) - 28px)); max-height: calc(100% - 2 * var(--pad) - 28px); overflow: auto; padding: clamp(18px, 3vw, 30px); border-radius: 28px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(18px); z-index: 6; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45); }
-.sheet.setup { max-height: 62%; padding: 14px 18px; }
+.sheet.setup { max-height: 62%; padding: 14px 18px; left: auto; right: calc(var(--pad) + 14px); }
+.linkish { background: none; border: 0; padding: 0; color: var(--mint); text-decoration: underline; cursor: pointer; font: inherit; }
+.sheet.results .actions { position: sticky; bottom: -1px; padding-top: 10px; background: linear-gradient(transparent, rgba(18, 14, 48, 0.95) 30%); }
 .sheet.setup h2 { font-size: 22px; margin-bottom: 8px; }
 .sheet.setup .checks li { padding: 5px 10px; font-size: 14px; }
 .sheet h1 { font-size: clamp(32px, 5vw, 54px); line-height: 1; letter-spacing: -0.04em; margin: 0 0 10px; }
@@ -172,7 +174,7 @@ body.no-captions .cue-caption { visibility: hidden; }
   .panel.future { grid-column: 1; grid-row: 2; }
   .cuebar { grid-row: 3; }
   .sheet { left: calc(var(--pad) + 6px); right: calc(var(--pad) + 6px); width: auto; top: 6px; bottom: auto; max-height: calc(70% - 12px); }
-  .sheet.setup { top: auto; bottom: calc(var(--pad) + 6px); max-height: 52%; }
+  .sheet.setup { top: auto; bottom: calc(var(--pad) + 6px); max-height: 52%; left: calc(var(--pad) + 6px); }
   /* no camera yet: give Future You the whole screen */
   body[data-camera=off] .panel.you { display: none; }
   body[data-camera=off] .panel.future { grid-row: 1 / span 2; }
