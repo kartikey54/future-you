@@ -251,6 +251,7 @@ async function beginPlay() {
   music.start({ bpm: routine.bpm, seed: routine.seed, countIn: app.timeline.countIn, totalBeats: app.timeline.totalBeats });
   $('hud-routine-name').textContent = routine.name;
   $('score').textContent = app.camera ? '0' : '–';
+  document.querySelector('.score').hidden = !app.camera;
   $('score-ring').style.strokeDashoffset = '169.6';
   setMode('play');
   say(settings.seated ? 'Find a steady chair. Here we go.' : 'Here we go.');
@@ -376,10 +377,12 @@ function endSession() {
   const secs = Math.max(0, t - (tl.countIn * 60) / tl.bpm);
   const sum = app.keeper.summary();
   const usedCamera = app.camera;
-  app.last = { secs, sum, usedCamera, routine: tl.routine.id, recorded: false };
+  const tracked = app.keeper.trackedShare;
+  app.last = { secs, sum, usedCamera, tracked, routine: tl.routine.id, recorded: false };
   stopCamera(); // the camera goes off as soon as the dance ends
   let rec = null;
-  if (usedCamera) rec = recordLast();
+  // a day counts when we actually saw you dance for most of it
+  if (usedCamera && tracked >= 0.5) rec = recordLast();
   showResults(app.last, rec);
 }
 
@@ -406,8 +409,10 @@ function showResults(L, rec) {
   $('r-combo').textContent = usedCamera ? `${sum.bestCombo}` : '–';
   $('r-min').textContent = secs < 60 ? `${Math.round(secs)} s` : `${(secs / 60).toFixed(1)} min`;
   const longEnough = secs >= 45;
-  $('btn-count').hidden = usedCamera || !longEnough || !!rec;
-  if (usedCamera) {
+  $('btn-count').hidden = !longEnough || !!rec;
+  if (usedCamera && !rec && longEnough) {
+    $('r-moves').textContent = `We could see you for ${Math.round(L.tracked * 100)}% of the dance, so today is not counted yet. If you were dancing out of view, say so and it counts.`;
+  } else if (usedCamera) {
     $('r-moves').textContent = sum.best
       ? `Your strongest move: ${sum.best.name}.${sum.practice && sum.practice.name !== sum.best.name ? ` Next time, play with ${sum.practice.name}.` : ''} Camera is off now.`
       : 'Camera is off now.';
@@ -420,7 +425,8 @@ function showResults(L, rec) {
   }
   const counted = rec ? rec.counted : false;
   $('results-title').textContent = counted ? 'You showed up.' : usedCamera ? 'Nice warm-up.' : 'Nice one.';
-  if (usedCamera && !counted) $('r-moves').textContent += ' Dance for 45 seconds or more to count a day.';
+  if (usedCamera && !longEnough) $('r-moves').textContent += ' Dance for 45 seconds or more to count a day.';
+  renderWeek();
   const st = progress.streak(prog.days);
   $('r-streak').textContent = `${st} day${st === 1 ? '' : 's'}`;
   if (rec && rec.leveledUp) {
@@ -445,6 +451,44 @@ function showResults(L, rec) {
   futureView.setLevel(levelNow());
   $('future-title').textContent = app.peek ? 'Month One You' : progress.levelFor(prog.days.length).title;
   updateLevelChip();
+}
+
+/** The last 14 days as dots, so a streak is something you can see. */
+function renderWeek() {
+  const box = $('week');
+  box.innerHTML = '';
+  const set = new Set(prog.days);
+  const d = new Date();
+  d.setDate(d.getDate() - 13);
+  for (let i = 0; i < 14; i++) {
+    const k = progress.dayKey(d);
+    const el = document.createElement('i');
+    if (set.has(k)) el.className = 'on';
+    if (i === 13) el.classList.add('today');
+    el.title = k + (set.has(k) ? ': danced' : '');
+    box.appendChild(el);
+    d.setDate(d.getDate() + 1);
+  }
+  box.setAttribute('aria-label', `Danced on ${prog.days.filter((k) => k >= progress.dayKey(new Date(Date.now() - 13 * 864e5))).length} of the last 14 days`);
+}
+
+/** A daily calendar reminder, made on this device as an .ics file. Nothing is sent anywhere. */
+function downloadReminder() {
+  const now = new Date();
+  now.setDate(now.getDate() + 1);
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = (x) => `${x.getFullYear()}${pad(x.getMonth() + 1)}${pad(x.getDate())}T${pad(x.getHours())}${pad(x.getMinutes())}00`;
+  const end = new Date(now.getTime() + 10 * 60000);
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Future You//EN', 'BEGIN:VEVENT',
+    `UID:futureyou-${Date.now()}@local`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(now)}`, `DTEND:${stamp(end)}`,
+    'RRULE:FREQ=DAILY', 'SUMMARY:Dance with Future You', 'DESCRIPTION:A few minutes is enough. https://kartikey54.github.io/future-you/',
+    'BEGIN:VALARM', 'TRIGGER:-PT0M', 'ACTION:DISPLAY', 'DESCRIPTION:Time to dance with Future You', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+  a.download = 'future-you-daily.ics';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('Saved a daily reminder for this time. Open it to add it to your calendar.');
 }
 
 function togglePause() {
@@ -557,6 +601,7 @@ $('start-camera').addEventListener('click', openCameraFlow);
 $('start-watch').addEventListener('click', () => { primeSpeech(); stopCamera(); startPlay(); });
 $('btn-ready').addEventListener('click', () => { primeSpeech(); startPlay(); });
 $('btn-again').addEventListener('click', () => { if (app.last?.usedCamera) openCameraFlow(); else { primeSpeech(); startPlay(); } });
+$('btn-remind').addEventListener('click', downloadReminder);
 $('btn-count').addEventListener('click', () => { const rec = recordLast(); if (rec) showResults(app.last, rec); });
 $('btn-menu').addEventListener('click', () => { setMode('intro'); });
 $('btn-pause').addEventListener('click', togglePause);

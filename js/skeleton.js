@@ -186,8 +186,8 @@ export function dirsFromLandmarks(world, image, fallback) {
  */
 export function enhanceDirs(d, level = 1, beatPhase = 0, reducedMotion = false) {
   const L = Math.max(1, Math.min(10, level));
-  const posture = 0.15 + 0.035 * L; // pull the spine toward upright
-  const energy = 0.04 + 0.022 * L; // lift the arms a little higher
+  const posture = 0.3 + 0.035 * L; // pull the spine toward upright
+  const energy = 0.1 + 0.02 * L; // lift the arms higher
   const upright = [0, 1, 0];
   const up = v.norm(v.lerp(d.up, upright, posture));
   const right = v.norm(v.sub(d.right, v.mul(up, v.dot(d.right, up))));
@@ -199,7 +199,7 @@ export function enhanceDirs(d, level = 1, beatPhase = 0, reducedMotion = false) 
     if (ang < 0.05) return dir;
     return rotateToward(dir, [0, 1, 0], target - ang);
   };
-  const bounce = reducedMotion ? 0 : (0.006 + 0.003 * L) * Math.abs(Math.sin(beatPhase * Math.PI));
+  const bounce = reducedMotion ? 0 : (0.012 + 0.003 * L) * Math.abs(Math.sin(beatPhase * Math.PI));
   return {
     ...d,
     up, right,

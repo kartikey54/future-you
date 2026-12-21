@@ -20,7 +20,8 @@ const launch = (file = clip) => chromium.launch({
 const label = async (page, text) => page.evaluate((text) => {
   const d = document.createElement('div');
   d.textContent = text;
-  d.style.cssText = 'position:absolute;left:14px;bottom:12px;z-index:9;font:700 13px system-ui;padding:6px 10px;border-radius:10px;background:rgba(0,0,0,.6);color:#fff';
+  d.id = 'testcam-label';
+  d.style.cssText = 'position:absolute;left:14px;top:52px;z-index:9;font:700 13px system-ui;padding:6px 10px;border-radius:10px;background:rgba(0,0,0,.6);color:#fff';
   document.querySelector('.panel.you').appendChild(d);
 }, text);
 
@@ -65,15 +66,17 @@ const times = {};
   const lead = await page.evaluate(() => (window.__fyd.music.t0 - window.__fyd.music.ctx.currentTime) * 1000);
   times.music = (Date.now() - T0 + lead) / 1000 - 0.25; // music.wav has 0.25 s of lead-in before beat 0
   await page.waitForFunction(() => window.__fyd.mode === 'results', null, { timeout: 120000 });
+  await page.evaluate(() => document.getElementById('testcam-label')?.remove()); // the camera is off now
   mark('results');
   await page.waitForTimeout(7000);
   mark('settings');
   await page.click('#btn-settings');
-  await page.waitForTimeout(2500);
-  await page.check('#s-seated');
   await page.waitForTimeout(1500);
+  await page.check('#s-seated');
+  await page.waitForTimeout(800);
   await page.click('#btn-close-settings');
-  await page.waitForTimeout(4500);
+  mark('seated');
+  await page.waitForTimeout(6000);
   mark('end');
   times.stats = await page.evaluate(() => ({ fps: window.__fyd.stats.fps, detectMs: Math.round(window.__fyd.stats.detectMs), delegate: window.__fyd.stats.delegate, mode: window.__fyd.stats.trackerMode, score: window.__fyd.keeper.score }));
   const vpath = await page.video().path();

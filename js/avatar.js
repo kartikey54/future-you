@@ -259,7 +259,7 @@ export class AvatarView {
       chest: new THREE.Mesh(torsoGeometry(), o),
       waist: new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.08, 8, 20), o),
       lUpper: limb(0.062, 0.05, o), rUpper: limb(0.062, 0.05, o),
-      lFore: limb(0.047, 0.038, s), rFore: limb(0.047, 0.038, s),
+      lFore: limb(0.047, 0.038, o), rFore: limb(0.047, 0.038, o),
       lThigh: limb(0.085, 0.064, o), rThigh: limb(0.085, 0.064, o),
       lShin: limb(0.06, 0.045, o), rShin: limb(0.06, 0.045, o),
       lHand: sph(0.048, s), rHand: sph(0.048, s),
