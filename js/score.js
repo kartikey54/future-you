@@ -34,9 +34,9 @@ export function moveWeights(move, seated = false) {
 export const LAGS = [0, 0.12, 0.24, 0.36, 0.5]; // seconds people usually trail a coach by
 
 export const GRADES = [
-  { min: 0.8, word: 'Perfect', tone: 'perfect' },
-  { min: 0.62, word: 'Great', tone: 'great' },
-  { min: 0.42, word: 'Good', tone: 'good' },
+  { min: 0.82, word: 'Perfect', tone: 'perfect' },
+  { min: 0.66, word: 'Great', tone: 'great' },
+  { min: 0.48, word: 'Good', tone: 'good' },
   { min: 0, word: 'Keep going', tone: 'keep' },
 ];
 
@@ -60,9 +60,20 @@ export function bestMatch(userDirs, coachAt, t, opts = {}) {
  * Picking the best lag per frame would let a still body "match" any fast move at some lag,
  * so the lag is chosen from a running average over the last couple of seconds instead.
  */
+const MOTION_KEYS = ['lUpper', 'lFore', 'rUpper', 'rFore', 'lThigh', 'lShin', 'rThigh', 'rShin', 'up'];
+/** Sum of bone angle changes between two poses (radians). */
+export function poseChange(a, b) {
+  let s = 0;
+  for (const k of MOTION_KEYS) s += Math.acos(Math.max(-1, Math.min(1, v.dot(a[k], b[k]))));
+  return s;
+}
+
 export class LagMatcher {
   constructor(tau = 2.0) { this.tau = tau; this.reset(); }
-  reset() { this.ema = LAGS.map(() => null); this.lastT = null; this.lag = LAGS[2]; }
+  reset() {
+    this.ema = LAGS.map(() => null); this.lastT = null; this.lag = LAGS[2];
+    this.prevUser = null; this.prevUserT = null; this.userMotion = null;
+  }
   match(userDirs, coachAt, t, opts = {}) {
     const dt = this.lastT == null ? 0.05 : Math.max(0.001, Math.min(0.5, t - this.lastT));
     this.lastT = t;
@@ -74,7 +85,22 @@ export class LagMatcher {
       if (this.ema[i] > this.ema[bi]) bi = i;
     });
     this.lag = LAGS[bi];
-    return sims[bi];
+    // how much you are moving (only measured on new camera frames)
+    if (userDirs !== this.prevUser) {
+      if (this.prevUser && this.prevUserT != null && t > this.prevUserT) {
+        const rate = poseChange(userDirs, this.prevUser) / (t - this.prevUserT);
+        const k = 1 - Math.exp(-(t - this.prevUserT) / 0.8);
+        this.userMotion = this.userMotion == null ? rate : this.userMotion + k * (rate - this.userMotion);
+      }
+      this.prevUser = userDirs; this.prevUserT = t;
+    }
+    // a still body cannot match a moving coach, even when the shapes line up for a moment
+    const tc = t - this.lag;
+    const coachMotion = tc > 0.2 ? poseChange(coachAt(tc), coachAt(tc - 0.2)) / 0.2 : 0;
+    let factor = 1;
+    if (coachMotion > 0.8 && this.userMotion != null) factor = Math.max(0.3, Math.min(1, this.userMotion / (0.4 * coachMotion)));
+    this.factor = factor;
+    return sims[bi] * factor;
   }
 }
 

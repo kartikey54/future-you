@@ -2,6 +2,21 @@
 /* eslint-env worker */
 let landmarker = null;
 
+// Workers do not inherit the page's Content Security Policy, so block network access here too:
+// only this site's own files may be fetched (the model and the runtime). Nothing else leaves.
+const sameOrigin = (u) => { try { return new URL(String(u), self.location.href).origin === self.location.origin; } catch { return false; } };
+const realFetch = self.fetch.bind(self);
+self.fetch = (input, init) => (sameOrigin(input && input.url ? input.url : input) ? realFetch(input, init) : Promise.reject(new TypeError('blocked: off-site request')));
+const RealXHR = self.XMLHttpRequest;
+if (RealXHR) {
+  const open = RealXHR.prototype.open;
+  RealXHR.prototype.open = function (method, url, ...rest) {
+    if (!sameOrigin(url)) throw new TypeError('blocked: off-site request');
+    return open.call(this, method, url, ...rest);
+  };
+}
+if (self.navigator && self.navigator.sendBeacon) self.navigator.sendBeacon = () => false;
+
 self.onmessage = async (e) => {
   const msg = e.data;
   if (msg.type === 'init') {

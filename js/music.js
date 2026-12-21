@@ -49,10 +49,10 @@ export class Music {
     this.musicOn = true;
   }
 
-  ensure() {
+  ensure(given) {
     if (this.ctx) return this.ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
-    this.ctx = new AC({ latencyHint: 'interactive' });
+    this.ctx = given || new AC({ latencyHint: 'interactive' });
     const c = this.ctx;
     this.master = c.createGain();
     this.master.gain.value = this.volume;
@@ -228,6 +228,19 @@ export class Music {
     this.env(g, t, 0.001, 0.08, 0.05);
     o.connect(g).connect(this.fxBus);
     o.start(t); o.stop(t + 0.08);
+  }
+
+  /** Render a whole song to an AudioBuffer (used to put the real soundtrack on the demo video). */
+  static async renderOffline({ bpm, seed, countIn = 8, totalBeats = 96, sampleRate = 44100 }) {
+    const secs = ((countIn + totalBeats + 6) * 60) / bpm + 0.5;
+    const off = new OfflineAudioContext(2, Math.ceil(secs * sampleRate), sampleRate);
+    const m = new Music();
+    m.ensure(off);
+    m.song = composeSong(seed);
+    m.bpm = bpm; m.spb = 60 / bpm; m.countIn = countIn; m.totalBeats = totalBeats;
+    m.t0 = 0.25; m.playing = true;
+    for (let n = 0; m.playing && n < (countIn + totalBeats + 6) * 2; n++) m.playStep(n, m.t0 + n * (m.spb / 2));
+    return off.startRendering();
   }
 
   /** Little chime for level ups and perfects. */

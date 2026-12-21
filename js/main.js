@@ -9,8 +9,12 @@ const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'futureyou.settings.v1';
 
 // ---------------- state ----------------
-const defaults = { seated: false, lowImpact: false, captions: true, voice: true, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, music: true, volume: 0.8, shy: false, skeleton: true, build: 'classic', palette: null, routine: 'taster' };
+const systemReduced = matchMedia('(prefers-reduced-motion: reduce)');
+const defaults = { seated: false, lowImpact: false, captions: true, voice: true, reducedChoice: null, music: true, volume: 0.8, shy: false, skeleton: true, build: 'classic', palette: null, routine: 'taster' };
 let settings = { ...defaults, ...safeJSON(localStorage.getItem(SETTINGS_KEY)) };
+delete settings.reduced;
+Object.defineProperty(settings, 'reduced', { get() { return this.reducedChoice ?? systemReduced.matches; }, set(v) { this.reducedChoice = v; }, enumerable: false });
+systemReduced.addEventListener?.('change', () => applySettings());
 let prog = progress.load();
 
 const app = {
@@ -37,6 +41,7 @@ window.__fyd = app; // read-only hooks for automated tests
 
 const music = new Music();
 music.volume = settings.volume;
+app.music = music;
 
 // ---------------- views ----------------
 const futureView = new AvatarView($('future'), { kind: 'future' });
@@ -124,7 +129,8 @@ function updateFutureState() {
 // ---------------- camera + tracking ----------------
 async function startCamera() {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser cannot open a camera. You can still dance in watch mode.');
-  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 720 } }, audio: false });
+  if (app.stream) stopCamera();
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
   app.stream = stream;
   const video = $('video');
   video.srcObject = stream;
@@ -153,6 +159,8 @@ function stopCamera() {
   $('chip-ondevice').hidden = true;
   const o = $('overlay');
   o.getContext('2d').clearRect(0, 0, o.width, o.height);
+  app.userDirs = null;
+  lastRes = null;
 }
 
 let lastRes = null;
@@ -226,7 +234,12 @@ function frameCheck() {
 
 // ---------------- play ----------------
 async function startPlay() {
-  if (app.mode === 'play') return;
+  if (app.mode === 'play' || app.starting) return;
+  app.starting = true;
+  try { await beginPlay(); } finally { app.starting = false; }
+}
+
+async function beginPlay() {
   const routine = ROUTINES.find((r) => r.id === settings.routine) || ROUTINES[0];
   const opts = { lowImpact: settings.lowImpact };
   app.timeline = buildTimeline(routine, opts);
@@ -251,14 +264,29 @@ function setCue(now, caption, next) {
 }
 
 let lastSpoken = '';
+let localVoice;
+function pickVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const vs = speechSynthesis.getVoices().filter((v) => v.localService);
+  const lang = (navigator.language || 'en').slice(0, 2);
+  return vs.find((v) => v.lang.startsWith(lang) && v.default) || vs.find((v) => v.lang.startsWith(lang)) || vs.find((v) => v.lang.startsWith('en')) || null;
+}
+if ('speechSynthesis' in window) speechSynthesis.addEventListener?.('voiceschanged', () => { localVoice = pickVoice(); });
+/** iOS only allows speech that starts from a tap: speak a silent word inside the tap. */
+function primeSpeech() {
+  try { if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch { /* ignore */ }
+}
 function say(text) {
-  if (settings.captions) $('live').textContent = text;
+  $('live').textContent = text; // screen readers always get it
   if (!settings.voice || !('speechSynthesis' in window)) return;
+  if (localVoice === undefined) localVoice = pickVoice();
+  if (!localVoice) return; // only on-device voices: nothing leaves this device
   if (text === lastSpoken && speechSynthesis.speaking) return;
   lastSpoken = text;
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
+    u.voice = localVoice;
     u.rate = 1.08; u.pitch = 1.05; u.volume = 0.9;
     speechSynthesis.speak(u);
   } catch { /* some browsers block speech; captions still show */ }
@@ -336,54 +364,71 @@ function showFeedback(grade) {
   if (grade.tone === 'perfect' && app.keeper.combo > 0 && app.keeper.combo % 8 === 0) music.chime(0.05);
 }
 
-function finishSession() {
-  if (app.mode !== 'play') return;
+function finishSession() { endSession(); }
+function endEarly() { endSession(); }
+
+function endSession() {
+  if (app.mode !== 'play' && app.mode !== 'paused') return;
   const t = music.now();
   music.stop();
+  music.resume();
   const tl = app.timeline;
-  const dancedSecs = Math.max(0, t - (tl.countIn * 60) / tl.bpm);
+  const secs = Math.max(0, t - (tl.countIn * 60) / tl.bpm);
   const sum = app.keeper.summary();
-  const score = app.camera ? sum.score : 0;
-  const rec = progress.recordSession(prog, { minutes: dancedSecs / 60, score, routine: tl.routine.id });
-  prog = rec.state;
-  progress.save(prog);
-  showResults(sum, rec, dancedSecs);
+  const usedCamera = app.camera;
+  app.last = { secs, sum, usedCamera, routine: tl.routine.id, recorded: false };
+  stopCamera(); // the camera goes off as soon as the dance ends
+  let rec = null;
+  if (usedCamera) rec = recordLast();
+  showResults(app.last, rec);
 }
 
-function endEarly() {
-  const t = music.now();
-  music.stop();
-  const tl = app.timeline;
-  const dancedSecs = Math.max(0, t - (tl.countIn * 60) / tl.bpm);
-  const sum = app.keeper.summary();
-  const rec = progress.recordSession(prog, { minutes: dancedSecs / 60, score: app.camera ? sum.score : 0, routine: tl.routine.id });
+function recordLast() {
+  const L = app.last;
+  if (L.recorded) return null;
+  L.recorded = true;
+  const rec = progress.recordSession(prog, { minutes: L.secs / 60, score: L.usedCamera ? L.sum.score : 0, routine: L.routine });
   prog = rec.state;
   progress.save(prog);
-  showResults(sum, rec, dancedSecs);
+  return rec;
 }
 
-function showResults(sum, rec, secs) {
+function showResults(L, rec) {
   setMode('results');
-  const stars = app.camera ? starsFor(sum.score) : 0;
-  $('stars').innerHTML = app.camera ? '★'.repeat(stars) + `<span class="dim">${'★'.repeat(3 - stars)}</span>` : '';
-  $('stars').setAttribute('aria-label', app.camera ? `${stars} of 3 stars` : '');
-  $('r-score').textContent = app.camera ? `${sum.score}` : '–';
-  $('r-combo').textContent = app.camera ? `${sum.bestCombo}` : '–';
+  const { sum, secs, usedCamera } = L;
+  const stars = usedCamera ? starsFor(sum.score) : 0;
+  $('stars').innerHTML = usedCamera ? '★'.repeat(stars) + `<span class="dim">${'★'.repeat(3 - stars)}</span>` : '';
+  $('stars').setAttribute('aria-label', usedCamera ? `${stars} of 3 stars` : '');
+  $('stars').setAttribute('role', 'img');
+  $('r-score').textContent = usedCamera ? `${sum.score}` : '–';
+  $('r-combo').textContent = usedCamera ? `${sum.bestCombo}` : '–';
+  $('r-min').textContent = secs < 60 ? `${Math.round(secs)} s` : `${(secs / 60).toFixed(1)} min`;
+  const longEnough = secs >= 45;
+  $('btn-count').hidden = usedCamera || !longEnough || !!rec;
+  if (usedCamera) {
+    $('r-moves').textContent = sum.best
+      ? `Your strongest move: ${sum.best.name}.${sum.practice && sum.practice.name !== sum.best.name ? ` Next time, play with ${sum.practice.name}.` : ''} Camera is off now.`
+      : 'Camera is off now.';
+  } else if (!rec) {
+    $('r-moves').textContent = longEnough
+      ? 'Camera was off, so there is no match score. Did you dance along? Tell us and today counts.'
+      : 'Dance for 45 seconds or more to count a day.';
+  } else {
+    $('r-moves').textContent = 'Counted. Thanks for being honest.';
+  }
+  const counted = rec ? rec.counted : false;
+  $('results-title').textContent = counted ? 'You showed up.' : usedCamera ? 'Nice warm-up.' : 'Nice one.';
+  if (usedCamera && !counted) $('r-moves').textContent += ' Dance for 45 seconds or more to count a day.';
   const st = progress.streak(prog.days);
   $('r-streak').textContent = `${st} day${st === 1 ? '' : 's'}`;
-  $('r-min').textContent = secs < 60 ? `${Math.round(secs)} s` : `${(secs / 60).toFixed(1)} min`;
-  $('r-moves').textContent = app.camera && sum.best
-    ? `Your strongest move: ${sum.best.name}.${sum.practice && sum.practice.name !== sum.best.name ? ` Next time, play with ${sum.practice.name}.` : ''}`
-    : app.camera ? '' : 'Camera was off, so there is no match score. Every minute you moved still counts.';
-  $('results-title').textContent = rec.counted ? 'You showed up.' : 'Nice warm-up.';
-  if (rec.leveledUp) {
+  if (rec && rec.leveledUp) {
     $('levelup').hidden = false;
     $('levelup-text').textContent = `Future You is now ${rec.after.title}: ${rec.after.unlock.toLowerCase()}.`;
     music.chime(0.09);
     say(`Level up. ${rec.after.unlock}.`);
   } else {
     $('levelup').hidden = true;
-    say(rec.counted ? 'You showed up. Nice work.' : 'Nice warm-up.');
+    if (rec) say(counted ? 'You showed up. Nice work.' : 'Nice warm-up.');
   }
   const nl = progress.nextLevel(prog.days.length);
   const cur = progress.levelFor(prog.days.length);
@@ -396,7 +441,7 @@ function showResults(sum, rec, secs) {
     $('next-level-bar').style.width = '100%';
   }
   futureView.setLevel(levelNow());
-  $('future-title').textContent = progress.levelFor(prog.days.length).title;
+  $('future-title').textContent = app.peek ? 'Month One You' : progress.levelFor(prog.days.length).title;
   updateLevelChip();
 }
 
@@ -490,8 +535,9 @@ const introTimeline = buildTimeline(ROUTINES[0]);
 // ---------------- wiring ----------------
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 
-$('start-camera').addEventListener('click', async () => {
+async function openCameraFlow() {
   $('setup-error').textContent = '';
+  primeSpeech();
   setMode('setup');
   music.unlock().catch(() => {});
   try {
@@ -504,14 +550,16 @@ $('start-camera').addEventListener('click', async () => {
       : `Could not start the camera (${e?.message || e}). You can still dance in watch mode.`;
     $('btn-ready').textContent = 'Dance without camera';
   }
-});
-$('start-watch').addEventListener('click', () => { stopCamera(); startPlay(); });
-$('btn-ready').addEventListener('click', () => startPlay());
-$('btn-again').addEventListener('click', () => { startPlay(); });
+}
+$('start-camera').addEventListener('click', openCameraFlow);
+$('start-watch').addEventListener('click', () => { primeSpeech(); stopCamera(); startPlay(); });
+$('btn-ready').addEventListener('click', () => { primeSpeech(); startPlay(); });
+$('btn-again').addEventListener('click', () => { if (app.last?.usedCamera) openCameraFlow(); else { primeSpeech(); startPlay(); } });
+$('btn-count').addEventListener('click', () => { const rec = recordLast(); if (rec) showResults(app.last, rec); });
 $('btn-menu').addEventListener('click', () => { setMode('intro'); });
 $('btn-pause').addEventListener('click', togglePause);
 $('btn-resume').addEventListener('click', togglePause);
-$('btn-quit').addEventListener('click', () => { setMode('play'); endEarly(); });
+$('btn-quit').addEventListener('click', () => endEarly());
 
 const openSettings = (open) => {
   $('settings').hidden = !open;
@@ -524,8 +572,9 @@ $('btn-close-settings').addEventListener('click', () => openSettings(false));
 const bind = (id, key, after) => $(id).addEventListener('change', (e) => { settings[key] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; after?.(); applySettings(); });
 bind('s-seated', 'seated', () => { app.smoother.reset(); });
 bind('opt-seated', 'seated', () => { app.smoother.reset(); });
-bind('s-low', 'lowImpact');
-bind('opt-low', 'lowImpact');
+const relayout = () => { if (app.timeline && (app.mode === 'play' || app.mode === 'paused')) { const r = app.timeline.routine; app.timeline = buildTimeline(r, { lowImpact: settings.lowImpact }); app.lastSeg = -1; app.announced = -1; } };
+bind('s-low', 'lowImpact', relayout);
+bind('opt-low', 'lowImpact', relayout);
 bind('s-captions', 'captions');
 bind('s-voice', 'voice', () => { if (!settings.voice) speechSynthesis?.cancel?.(); });
 bind('s-reduced', 'reduced');
@@ -544,6 +593,14 @@ $('btn-reset').addEventListener('click', () => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('settings').hidden) { openSettings(false); return; }
+  if (e.key === 'Tab' && !$('settings').hidden) {
+    // keep focus inside the settings panel while it is open
+    const f = [...$('settings').querySelectorAll('button, input, a')].filter((x) => !x.disabled && x.offsetParent);
+    if (f.length && e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (f.length && !e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    return;
+  }
   if (e.target.closest?.('input, textarea, select')) return;
   if (e.code === 'Space' && (app.mode === 'play' || app.mode === 'paused')) { e.preventDefault(); togglePause(); }
   else if (e.key === 'Escape') { if (!$('settings').hidden) openSettings(false); else if (app.mode === 'play') togglePause(); }

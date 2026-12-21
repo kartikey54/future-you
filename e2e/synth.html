@@ -1,0 +1,34 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>synthetic performer</title>
+<style>html,body{margin:0;background:#cfc8bd;overflow:hidden}#wrap{width:640px;height:480px;position:relative}canvas{width:640px;height:480px;display:block}</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js", "three/addons/": "../vendor/three/jsm/" } }</script>
+</head><body><div id="wrap"><canvas id="c"></canvas></div>
+<script type="module">
+// A rendered performer who follows the One-Minute Taster, used as a fake camera in tests.
+// It is labelled as synthetic wherever it appears.
+import * as THREE from 'three';
+import { ROUTINES, buildTimeline, coachSpecAt, movePose, MOVES, blendSpec } from '../js/routines.js';
+import { dirsFromSpec } from '../js/skeleton.js';
+import { AvatarView } from '../js/avatar.js';
+const view = new AvatarView(document.getElementById('c'), { kind: 'coach', bloom: false });
+view.setPalette({ body: '#c98f6b', outfit: '#2f5fa8', hair: '#2a2220' });
+view.scene.background = new THREE.Color('#cfc8bd');
+view.floor.visible = false;
+view.parts.visor.visible = false;
+const tl = buildTimeline(ROUTINES[0]);
+const P = new URLSearchParams(location.search);
+const IDLE = Number(P.get('idle') || 4), RAISE = Number(P.get('raise') || 1.3), OFFSET = Number(P.get('offset') || 1.0), LAG = Number(P.get('lag') || 0.2);
+const FOLLOW = P.get('follow') !== '0';
+const still = { L: { sh: 12, el: 15 }, R: { sh: 12, el: 15 }, lL: { out: 5, lift: 0, kn: 0 }, lR: { out: 5, lift: 0, kn: 0 }, lean: 0, shift: 0, bob: 0 };
+const raise = { ...still, R: { sh: 170, el: 10 } };
+function specAt(t) {
+  if (t < IDLE) return blendSpec(still, movePose(MOVES.sway, t * 0.5), 0.25);
+  if (t < IDLE + RAISE) return blendSpec(still, raise, Math.min(1, (t - IDLE) / 0.3));
+  const tau = t - (IDLE + OFFSET) - LAG;
+  const s = FOLLOW ? coachSpecAt(tl, Math.max(0, tau)) : blendSpec(still, movePose(MOVES.sway, t * 0.5), 0.1);
+  return t < IDLE + RAISE + 0.3 ? blendSpec(raise, s, (t - IDLE - RAISE) / 0.3) : s;
+}
+window.renderAt = (t) => { view.render(dirsFromSpec(specAt(t)), 1 / 30); return true; };
+window.total = () => IDLE + OFFSET + ((tl.countIn + tl.totalBeats + 4) * 60) / tl.bpm + 2;
+window.ready = true;
+</script></body></html>

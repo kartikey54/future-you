@@ -143,7 +143,8 @@ export class AvatarView {
     this.time = 0;
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, kind === 'coach' ? 1.5 : 2));
+    const small = Math.min(window.innerWidth, window.innerHeight) < 600;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, kind === 'coach' ? 1 : small ? 1.25 : 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
@@ -236,6 +237,7 @@ export class AvatarView {
       hair: rimMaterial(p.hair, p.rim, { rim: 0.5, roughness: 0.7 }),
     };
     this.mats.accent.emissive = new THREE.Color(p.accent);
+    this.mats.visor = new THREE.MeshStandardMaterial({ color: p.accent, emissive: new THREE.Color(p.accent), emissiveIntensity: 1.1, roughness: 0.2, side: THREE.DoubleSide });
     this.mats.accent.emissiveIntensity = 0.0;
     const fig = new THREE.Group();
     this.figure = fig;
@@ -251,7 +253,8 @@ export class AvatarView {
     const o = this.mats.outfit, s = this.mats.skin;
     this.parts = {
       head: sph(0.118, s),
-      hair: new THREE.Mesh(new THREE.SphereGeometry(0.126, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), this.mats.hair),
+      hair: new THREE.Mesh(new THREE.SphereGeometry(0.126, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), this.mats.hair),
+      visor: new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.122, 0.038, 32, 1, true, -Math.PI * 0.42, Math.PI * 0.84), this.mats.visor),
       neck: limb(0.05, 0.045, s),
       chest: new THREE.Mesh(torsoGeometry(), o),
       waist: new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.08, 8, 20), o),
@@ -315,15 +318,16 @@ export class AvatarView {
     const L = level;
     this.trails.lWr.mesh.visible = this.trails.rWr.mesh.visible = L >= 2 && !this.reducedMotion;
     this.mats.accent.emissiveIntensity = L >= 3 ? 1.4 : 0.0;
-    this.auraOn = L >= 4;
+    this.auraOn = true;
+    this.auraLevel = L >= 4 ? 0.32 : 0.12;
     this.trails.lAn.mesh.visible = this.trails.rAn.mesh.visible = L >= 5 && !this.reducedMotion;
     this.floor.material.uniforms.glow.value = L >= 6 ? 0.55 : 0.3;
     this.halo.visible = L >= 7;
     this.dustPoints.visible = L >= 8 && !this.reducedMotion;
     const rim = L >= 9 ? '#ffd76a' : '#8ff7ff';
-    for (const m of Object.values(this.mats)) m.userData.rim.value.set(m === this.mats.accent ? this.palette.accent : rim);
+    for (const m of Object.values(this.mats)) if (m.userData.rim) m.userData.rim.value.set(m === this.mats.accent ? this.palette.accent : rim);
     this.mats.outfit.userData.rimStrength.value = 0.8 + L * 0.06;
-    if (this.bloomPass) this.bloomPass.strength = 0.4 + L * 0.05;
+    if (this.bloomPass) this.bloomPass.strength = 0.55 + L * 0.04;
   }
 
   setReducedMotion(on) { this.reducedMotion = on; this.setLevel(this.level); if (on) Object.values(this.trails).forEach((t) => t.clear()); }
@@ -340,7 +344,7 @@ export class AvatarView {
     this.camera.aspect = aspect;
     // fit the dancer: a 2.5 m tall, 2.6 m wide box (the coach is framed tighter)
     const t = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const H = this.kind === 'coach' ? 2.25 : 2.5, W = this.kind === 'coach' ? 1.7 : 2.6;
+    const H = this.kind === 'coach' ? 2.25 : 2.5, W = this.kind === 'coach' ? 1.7 : aspect < 0.8 ? 1.9 : 2.6;
     const dist = Math.max(H / 2 / t, W / 2 / (t * aspect)) + 0.6;
     this.camera.position.set(0, 0.15, dist);
     this.camera.lookAt(0, 0.05, 0);
@@ -401,7 +405,7 @@ export class AvatarView {
     P.chest.position.copy(chestPos);
     P.chest.quaternion.setFromRotationMatrix(tmpM);
     P.chest.scale.set(1.3 * bd.torsoW, 1, 0.68 * bd.torsoD);
-    const waistPos = new THREE.Vector3(...j.pelvis).addScaledVector(up, 0.12);
+    const waistPos = new THREE.Vector3(...j.pelvis).addScaledVector(up, 0.15);
     P.waist.position.copy(waistPos);
     P.waist.quaternion.setFromRotationMatrix(tmpM);
     P.waist.scale.set(1.08 * bd.hip, 0.9, 0.78 * bd.torsoD);
@@ -413,8 +417,11 @@ export class AvatarView {
     P.head.quaternion.setFromRotationMatrix(tmpM);
     P.head.scale.set(0.95, 1.08, 1);
     set(P.hair, j.head);
-    P.hair.position.addScaledVector(fwd, -0.012).addScaledVector(up, 0.012);
+    P.hair.position.addScaledVector(fwd, -0.014).addScaledVector(up, 0.02);
     P.hair.quaternion.copy(P.head.quaternion);
+    set(P.visor, j.head);
+    P.visor.position.addScaledVector(up, 0.012).addScaledVector(fwd, 0.006);
+    P.visor.quaternion.copy(P.head.quaternion);
 
     this.placeLimb(P.lUpper, j.lSh, j.lEl); this.placeLimb(P.rUpper, j.rSh, j.rEl);
     this.placeLimb(P.lFore, j.lEl, j.lWr); this.placeLimb(P.rFore, j.rEl, j.rWr);
@@ -450,7 +457,7 @@ export class AvatarView {
     u.pulse.value = this.reducedMotion ? 0.0 : 1 - this.beatPulse;
     if (this.reducedMotion) u.pulse.value = 1;
     if (this.kind !== 'future') return;
-    const target = this.auraOn ? 0.32 + (this.reducedMotion ? 0 : this.beatPulse * 0.25) : 0;
+    const target = this.auraOn ? (this.auraLevel ?? 0.32) + (this.reducedMotion ? 0 : this.beatPulse * 0.2) : 0;
     this.aura.material.opacity += (target - this.aura.material.opacity) * Math.min(1, dt * 6);
     this.aura.material.color.set(this.level >= 9 ? '#ffc861' : '#7b5cff');
     if (this.halo.visible && !this.reducedMotion) this.halo.rotation.set(Math.PI / 2 + Math.sin(this.time) * 0.15, 0, this.time);

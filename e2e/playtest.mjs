@@ -17,7 +17,8 @@ fs.mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({
   headless: arg('headed', '') ? false : true,
-  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${clip}`, '--autoplay-policy=no-user-gesture-required', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  channel: arg('gpu', '') ? 'chromium' : undefined,
+  args: [...(arg('gpu', '') ? ['--use-angle=metal', '--enable-gpu'] : []), '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${clip}`, '--autoplay-policy=no-user-gesture-required', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 const ctx = await browser.newContext({ viewport: { width: viewport[0], height: viewport[1] }, permissions: ['camera'] });
 const page = await ctx.newPage();
@@ -53,7 +54,8 @@ if (flags.includes('watch')) {
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${out}/02-setup.png` });
   setup = await page.evaluate(() => ({ checks: [...document.querySelectorAll('#checks li.ok')].map((l) => l.dataset.k), hint: document.getElementById('setup-hint').textContent, presence: window.__fyd.presence }));
-  if (await page.isVisible('#btn-ready')) await page.click('#btn-ready');
+  if (flags.includes('handsfree')) await page.waitForFunction(() => window.__fyd.mode === 'play', null, { timeout: 30000 });
+  else if (await page.isVisible('#btn-ready')) await page.click('#btn-ready');
 }
 const shots = [];
 for (let s = 0; s < seconds; s += 5) {
@@ -67,7 +69,7 @@ if (arg('finish', '')) {
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${out}/04-results.png` });
 }
-const stats = await page.evaluate(() => ({ ...window.__fyd.stats, tracked: window.__fyd.keeper.trackedShare, score: window.__fyd.keeper.score, mode: window.__fyd.mode }));
+const stats = await page.evaluate(() => ({ ...window.__fyd.stats, tracked: window.__fyd.keeper.trackedShare, score: window.__fyd.keeper.score, mode: window.__fyd.mode, lag: window.__fyd.matcher.lag, results: document.getElementById('r-score')?.textContent, combo: document.getElementById('r-combo')?.textContent }));
 const external = requests.filter((u) => !u.startsWith(url) && !u.startsWith('data:') && !u.startsWith('blob:'));
 console.log(JSON.stringify({ introMs, setup, shots, stats, errors, external }, null, 2));
 await browser.close();

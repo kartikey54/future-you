@@ -61,7 +61,7 @@ test('a lag matcher does not let a still body match a fast move', () => {
   const seg = tl.segs.find((s) => s.moveId === 'starJack');
   const m = new LagMatcher(), k = new ScoreKeeper();
   for (let b = seg.start; b < seg.end; b += 1 / 15) k.push(b, m.match(dirsFromSpec(still), coachAt, (b + tl.countIn) * 60 / tl.bpm, { weights: moveWeights(seg.move) }));
-  assert.ok(k.score < 60, `still body on star jacks scored ${k.score}`);
+  assert.ok(k.score < 30, `still body on star jacks scored ${k.score}`);
 });
 
 test('the avatar keeps its own bone lengths and stands on the floor', () => {
@@ -92,11 +92,11 @@ test('standing still scores poorly on arm-heavy moves, following the coach score
     const m1 = new LagMatcher(), m2 = new LagMatcher();
     for (let b = seg.start; b < seg.end; b += 1 / 15) {
       const t = (b + tl.countIn) * 60 / tl.bpm;
-      keep.push(b - seg.start, m1.match(idle, coachAt, t, { weights: w }));
+      keep.push(b - seg.start, m1.match({ ...idle }, coachAt, t, { weights: w }));
       // a follower lagging the coach by 0.2 s
       follow.push(b - seg.start, m2.match(coachAt(t - 0.2), coachAt, t, { weights: w }));
     }
-    assert.ok(keep.score < 45, `${moveId}: standing still scored ${keep.score}`);
+    assert.ok(keep.score < 30, `${moveId}: standing still scored ${keep.score}`);
     assert.ok(follow.score > 85, `${moveId}: following scored ${follow.score}`);
   }
 });
