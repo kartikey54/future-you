@@ -237,6 +237,8 @@ async function startPlay() {
   music.setMusicOn(settings.music);
   music.start({ bpm: routine.bpm, seed: routine.seed, countIn: app.timeline.countIn, totalBeats: app.timeline.totalBeats });
   $('hud-routine-name').textContent = routine.name;
+  $('score').textContent = app.camera ? '0' : '–';
+  $('score-ring').style.strokeDashoffset = '169.6';
   setMode('play');
   say(settings.seated ? 'Find a steady chair. Here we go.' : 'Here we go.');
   setCue('Get ready', 'Count in: 5, 6, 7, 8', `First: <b>${app.timeline.segs[0].move.name}</b>`);

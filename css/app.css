@@ -54,6 +54,7 @@ body[data-camera=off][data-mode=play] .panel.future, body[data-camera=off][data-
 .panel #overlay { pointer-events: none; }
 .panel.you.shy video { filter: blur(18px) saturate(1.4) brightness(0.9); }
 .cam-off { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--muted); gap: 10px; padding: 20px; }
+body[data-mode=intro] .cam-off { visibility: hidden; }
 .cam-off svg { width: 56px; height: 56px; margin: 0 auto; opacity: 0.7; }
 .cam-off p { margin: 0; }
 .tag { position: absolute; left: 14px; top: 12px; font-weight: 800; font-size: 15px; letter-spacing: 0.02em; padding: 6px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(8px); }
