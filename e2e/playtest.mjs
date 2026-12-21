@@ -36,6 +36,12 @@ const introMs = Date.now() - t0;
 await page.check(`input[value=${routine}]`, { force: true });
 if (flags.includes('seated')) await page.check('#opt-seated', { force: true });
 if (flags.includes('low')) await page.check('#opt-low', { force: true });
+if (flags.includes('shy') || flags.includes('peek')) {
+  await page.click('#btn-settings');
+  if (flags.includes('shy')) await page.check('#s-shy');
+  if (flags.includes('peek')) await page.check('#s-peek');
+  await page.click('#btn-close-settings');
+}
 if (flags.includes('reduced')) { await page.click('#btn-settings'); await page.check('#s-reduced'); await page.click('#btn-close-settings'); }
 
 let setup = null;

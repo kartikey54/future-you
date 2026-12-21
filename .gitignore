@@ -4,3 +4,4 @@ playwright-report/
 *.mjpeg
 *.y4m
 .DS_Store
+e2e/shots/
