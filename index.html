@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Future You: dance with the you of a month from now</title>
+  <meta name="description" content="A follow-along dance and walking workout in your browser. See yourself live, and beside you Future You, mirroring every move. The camera stays on your device." />
+  <meta name="theme-color" content="#0b0820" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-AbgANtVBSw/5IoCvDWReip7ApjGGmoTOPoqwkfilaT4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta property="og:title" content="Future You" />
+  <meta property="og:description" content="Dance with the you of a month from now. On-device camera, nothing uploaded." />
+  <meta property="og:image" content="assets/og.png" />
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="importmap">
+  { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/jsm/" } }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#start-camera">Skip to start</a>
+
+  <header class="topbar">
+    <div class="brand" aria-label="Future You">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="7" r="4"/><path d="M16 12 L16 21 M16 21 L10 30 M16 21 L22 30 M16 14 L7 8 M16 14 L25 8"/></svg>
+      <span>Future&nbsp;You</span>
+    </div>
+    <div class="hud-routine" id="hud-routine" hidden>
+      <span id="hud-routine-name"></span>
+      <div class="progress" aria-hidden="true"><div id="hud-progress"></div></div>
+    </div>
+    <div class="top-actions">
+      <span class="level-chip" id="level-chip" title="Future You level"></span>
+      <button class="icon-btn" id="btn-pause" hidden aria-label="Pause (Space)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+      </button>
+      <button class="icon-btn" id="btn-settings" aria-label="Settings and accessibility" aria-expanded="false" aria-controls="settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <section class="panel you" aria-label="You, live from your camera">
+      <video id="video" playsinline muted aria-hidden="true"></video>
+      <canvas id="overlay" aria-hidden="true"></canvas>
+      <div class="cam-off" id="cam-off">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="14" width="26" height="20" rx="4"/><path d="M32 21l10-6v18l-10-6z"/></svg>
+        <p>Your camera shows up here.<br />It stays on this device.</p>
+      </div>
+      <div class="tag">You <span id="you-state"></span></div>
+      <div class="chip-ondevice" id="chip-ondevice" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>
+        <span id="ondevice-text">On this device</span>
+      </div>
+    </section>
+
+    <section class="panel future" aria-label="Future You">
+      <canvas id="future"></canvas>
+      <div class="tag future-tag"><span id="future-title">Future You</span> <span class="sub" id="future-state"></span></div>
+      <div class="feedback" id="feedback" aria-hidden="true"></div>
+      <div class="combo" id="combo" aria-hidden="true"></div>
+    </section>
+
+    <!-- coach + cues -->
+    <section class="cuebar" id="cuebar" hidden aria-label="Coach">
+      <div class="coach-box"><canvas id="coach" aria-hidden="true"></canvas><span class="coach-label">Coach</span></div>
+      <div class="cue">
+        <div class="cue-now" id="cue-now">Get ready</div>
+        <div class="cue-caption" id="cue-caption"></div>
+        <div class="counts" id="counts" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="cue-next" id="cue-next"></div>
+      </div>
+      <div class="score" aria-label="Match score">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="27"/><circle class="val" id="score-ring" cx="32" cy="32" r="27"/></svg>
+        <div class="score-num"><span id="score">0</span><small>match</small></div>
+      </div>
+    </section>
+
+    <!-- intro -->
+    <section class="sheet intro" id="intro" aria-labelledby="intro-title">
+      <h1 id="intro-title">Dance with <em>Future&nbsp;You</em>.</h1>
+      <p class="lead">Follow the coach. Beside you, a glowing you of a month from now moves when you move. Show up, and Future You levels up.</p>
+      <fieldset class="routines" id="routine-list"><legend>Pick a dance</legend></fieldset>
+      <div class="toggles">
+        <label class="pill"><input type="checkbox" id="opt-seated" /> <span>Seated</span></label>
+        <label class="pill"><input type="checkbox" id="opt-low" /> <span>Low impact</span></label>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="start-camera">Start with my camera</button>
+        <button class="btn ghost" id="start-watch">Just watch first</button>
+      </div>
+      <p class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg> Your camera stays on this device. Nothing is recorded, uploaded or stored, except your streak, kept in this browser.</p>
+      <p class="fine">For fun and motivation, not medical advice. Move within what feels good, and stop if anything hurts.</p>
+    </section>
+
+    <!-- body check -->
+    <section class="sheet setup" id="setup" hidden aria-labelledby="setup-title">
+      <h2 id="setup-title">Step back so we can see you</h2>
+      <ul class="checks" id="checks">
+        <li data-k="head">Head</li><li data-k="hands">Both hands</li><li data-k="hips">Hips</li><li data-k="feet">Feet <small>(optional)</small></li>
+      </ul>
+      <p class="hint" id="setup-hint">Future You copies you already. Try waving.</p>
+      <p class="raise">Raise a hand above your head to start, or</p>
+      <div class="actions"><button class="btn primary" id="btn-ready">Start the dance</button></div>
+      <p class="fine" id="setup-error" role="alert"></p>
+    </section>
+
+    <!-- results -->
+    <section class="sheet results" id="results" hidden aria-labelledby="results-title">
+      <h2 id="results-title">You showed up.</h2>
+      <div class="stars" id="stars" aria-label=""></div>
+      <dl class="stats">
+        <div><dt>Match</dt><dd id="r-score">0</dd></div>
+        <div><dt>Best combo</dt><dd id="r-combo">0</dd></div>
+        <div><dt>Streak</dt><dd id="r-streak">1 day</dd></div>
+        <div><dt>Moved</dt><dd id="r-min">1 min</dd></div>
+      </dl>
+      <p class="r-moves" id="r-moves"></p>
+      <div class="levelup" id="levelup" hidden>
+        <strong>Level up!</strong> <span id="levelup-text"></span>
+      </div>
+      <div class="next-level"><span id="next-level-text"></span><div class="progress"><div id="next-level-bar"></div></div></div>
+      <div class="actions">
+        <button class="btn primary" id="btn-again">Dance again</button>
+        <button class="btn ghost" id="btn-menu">Pick another dance</button>
+      </div>
+    </section>
+
+    <div class="paused" id="paused" hidden><p>Paused</p><button class="btn primary" id="btn-resume">Keep dancing</button><button class="btn ghost" id="btn-quit">End session</button></div>
+  </main>
+
+  <aside class="settings" id="settings" hidden aria-label="Settings">
+    <div class="settings-head"><h2>Settings</h2><button class="icon-btn" id="btn-close-settings" aria-label="Close settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <h3>Comfort</h3>
+    <label class="row"><input type="checkbox" id="s-seated" /> Seated mode <small>arms and upper body only, a stool for Future You</small></label>
+    <label class="row"><input type="checkbox" id="s-low" /> Low impact <small>no jumps, marches instead</small></label>
+    <label class="row"><input type="checkbox" id="s-captions" checked /> Captions <small>move names and tips on screen</small></label>
+    <label class="row"><input type="checkbox" id="s-voice" checked /> Voice cues <small>spoken move names</small></label>
+    <label class="row"><input type="checkbox" id="s-reduced" /> Reduced motion <small>no trails, sparkles or pulses</small></label>
+    <h3>Sound</h3>
+    <label class="row"><input type="checkbox" id="s-music" checked /> Music</label>
+    <label class="row range">Volume <input type="range" id="s-volume" min="0" max="1" step="0.05" value="0.8" /></label>
+    <h3>Camera</h3>
+    <label class="row"><input type="checkbox" id="s-shy" /> Shy mode <small>blur my camera picture</small></label>
+    <label class="row"><input type="checkbox" id="s-skeleton" checked /> Show tracking dots</label>
+    <h3>Future You</h3>
+    <div class="row seg" role="radiogroup" aria-label="Build">
+      <span>Build</span>
+      <label><input type="radio" name="build" value="classic" checked /> Classic</label>
+      <label><input type="radio" name="build" value="strong" /> Strong</label>
+      <label><input type="radio" name="build" value="soft" /> Soft</label>
+    </div>
+    <button class="btn small" id="btn-match-me">Match my colours</button>
+    <small class="note">Opt-in. Picks your outfit and skin colours from one camera frame, on this device, then forgets the frame.</small>
+    <label class="row"><input type="checkbox" id="s-peek" /> Peek at Month One You <small>preview of level 10</small></label>
+    <h3>Progress</h3>
+    <p class="note" id="progress-note"></p>
+    <button class="btn small danger" id="btn-reset">Reset my progress</button>
+    <h3>About</h3>
+    <p class="note">Pose tracking runs in your browser with MediaPipe. No camera frames leave your device, and this page makes no network requests while you dance. Music is composed live by the app. Moves are original. <a href="https://github.com/kartikey54/future-you" target="_blank" rel="noopener">Source code</a>.</p>
+  </aside>
+
+  <div class="sr-only" aria-live="polite" id="live"></div>
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

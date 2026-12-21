@@ -1,0 +1,1 @@
+{ "name": "Future You", "short_name": "Future You", "start_url": "./", "display": "standalone", "background_color": "#07061a", "theme_color": "#0b0820", "icons": [{ "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
