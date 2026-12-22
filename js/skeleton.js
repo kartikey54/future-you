@@ -68,10 +68,11 @@ function armDirs(side, a) {
   const f = a.fwd || 0;
   const upper = v.norm([s * Math.sin(sh) * (1 - 0.75 * Math.abs(f)), -Math.cos(sh), f * 0.95]);
   // elbows fold forward when the arm is low, and up/inward when it is high
-  const k = Math.min(1, a.sh / 120);
+  // squared, so a half-raised bent arm reaches forward rather than folding up into a cactus
+  const k = Math.min(1, a.sh / 120) ** 2;
   let target = v.norm(v.lerp([0, 0.15, 1], [-s * 0.35, 1, 0.25], k));
   // inw: the forearm folds across the body instead (hands meet in front for a clap or a hug)
-  if (a.inw) target = v.norm(v.lerp(target, [-s * 0.82, 0.32, 0.47], Math.min(1, a.inw)));
+  if (a.inw) target = v.norm(v.lerp(target, [-s * 0.6, 0.38, 0.7], Math.min(1, a.inw)));
   const fore = rotateToward(upper, target, rad(a.el));
   return [upper, fore];
 }

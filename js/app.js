@@ -225,9 +225,10 @@ function frameStage() {
       // Future You fills the space between the top bar and the content
       const box = !$('home-back').hidden ? $('home-back') : $('home-first');
       const top = box.getBoundingClientRect().top || innerHeight * 0.45;
-      const a0 = 60, a1 = Math.max(a0 + 120, top - 6);
-      f = { x: 0.5, y: (a0 + a1) / 2 / innerHeight, h: Math.max(0.2, ((a1 - a0) / innerHeight) * 0.94) };
-    } else f = { x: 0.68, y: 0.54, h: 0.76 };
+      // 24 px of air between Future You's feet (and floor ring) and the headline
+      const a0 = 60, a1 = Math.max(a0 + 120, top - 30);
+      f = { x: 0.5, y: (a0 + a1) / 2 / innerHeight, h: Math.max(0.2, ((a1 - a0) / innerHeight) * 0.94), top: 1.42 };
+    } else f = { x: 0.68, y: 0.54, h: 0.76, top: 1.42 };
   } else if (sc === 'results' || sc === 'progress') {
     const sheetW = Math.min(sc === 'results' ? $('results').offsetWidth || 420 : 420, innerWidth);
     if (phone) {
@@ -236,8 +237,8 @@ function frameStage() {
       const r = !box.hidden ? box.getBoundingClientRect() : null;
       const bottom = r && r.top > innerHeight * 0.3 ? r.top - 8 : innerHeight * 0.58;
       const a0 = 56 + ($('levelup').classList.contains('on') ? 130 : 8);
-      f = { x: 0.5, y: (a0 + bottom) / 2 / innerHeight, h: Math.max(0.16, ((bottom - a0) / innerHeight) * 0.92) };
-    } else f = { x: (innerWidth - sheetW) / 2 / innerWidth, y: 0.6, h: 0.6 };
+      f = { x: 0.5, y: (a0 + bottom) / 2 / innerHeight, h: Math.max(0.16, ((bottom - a0) / innerHeight) * 0.92), top: 1.42 };
+    } else f = { x: (innerWidth - sheetW) / 2 / innerWidth, y: 0.6, h: 0.6, top: 1.42 };
   } else {
     // keep the dancer under the move title band and above the move strip
     const r = $('future').getBoundingClientRect();
@@ -253,7 +254,10 @@ function frameStage() {
     const a1 = innerHeight - stripH - 10;
     const y = ((a0 + a1) / 2 - r.top) / Math.max(1, r.height);
     const h = Math.max(0.2, ((a1 - a0) / Math.max(1, r.height)) * 0.96);
-    f = { x: 0.5, y, h };
+    // while dancing, frame from the floor to just over the head, so Future You fills its pane
+    // (raised hands may brush the title band); setup keeps room for the raised hand it shows
+    // on wide screens Future You stands a little right of centre, clear of the title and sync row
+    f = { x: phone || sc === 'setup' ? 0.5 : 0.6, y, h, top: sc === 'setup' ? 1.42 : 0.98 };
   }
   view.setFocus(f);
 }
@@ -341,7 +345,8 @@ function enterHome() {
     if (last?.comfort) settings.comfort = last.comfort;
     settings.routine = r.id;
     const today = prog.days.includes(progress.dayKey(new Date()));
-    $('back-title').textContent = today ? 'Today counts.' : 'Welcome back.';
+    if (today) $('back-title').innerHTML = `Day ${prog.days.length} done.<span class="bt-sub">See you tomorrow.</span>`;
+    else $('back-title').textContent = 'Welcome back.';
     renderLevelCard();
     const mins = Math.max(1, Math.round(routineSeconds(r) / 60));
     $('cont-1').textContent = today ? 'Go again' : 'Start';
@@ -399,11 +404,18 @@ async function openCamera({ quiet = false, preferId = null } = {}) {
   if (app.camera && !preferId) return;
   const res = await cam.openBestCamera({ onStatus: camStatus, preferId });
   attachStream(res.stream, res);
-  if (res.skipped.length && !quiet) toast(`Using ${cam.niceLabel(res.label)}. ${res.skipped.join(', ')} showed no picture.`, 4500);
-  else if (res.skipped.length) app.pendingSkipToast = `Using ${cam.niceLabel(res.label)}. ${res.skipped.join(', ')} showed no picture.`;
+  // a skipped camera is explained right on the camera chip, where the picker lives
+  if (res.skipped.length) camNote(`Using ${cam.niceLabel(res.label)}. ${res.skipped.join(', ')} showed no picture.`);
   ensureTracker();
 }
 
+let camNoteTimer = 0;
+function camNote(text, ms = 7000) {
+  const n = $('cam-note');
+  n.textContent = text; n.hidden = false;
+  clearTimeout(camNoteTimer);
+  camNoteTimer = setTimeout(() => (n.hidden = true), ms);
+}
 function attachStream(stream, info) {
   if (app.stream && app.stream !== stream) cam.stopStream(app.stream);
   app.stream = stream;
@@ -620,7 +632,6 @@ function enterSetup() {
   app.watch = false;
   app.presenceState.reset();
   view.setLevel(levelNow().level);
-  if (app.pendingSkipToast) { toast(app.pendingSkipToast, 4500); app.pendingSkipToast = null; }
   cam.listCameras().then((l) => { app.knownCams = new Set(l.map((d) => d.deviceId)); });
 }
 let statusText = '';
@@ -662,7 +673,10 @@ function setupTick(now) {
   else {
     const waitLong = loading && now - app.setupAt > 6000;
     setStatus(loading ? 'Getting ready' : (STATUS_TEXT[st] || STATUS_TEXT.loading), st === 'dark' || st === 'backlit');
-    $('status-sub').textContent = waitLong ? 'First visit takes a few seconds' : st === 'ready' ? 'or hold still' : '';
+    $('status-sub').textContent = waitLong ? 'First visit takes a few seconds' : st === 'ready' ? 'or hold still 3 s' : '';
+    // the way out only shows when you are not found yet, so there is one choice at a time
+    const wantOut = st !== 'ready' && now - app.setupAt > 8000;
+    if ($('start-anyway').hidden === wantOut) $('start-anyway').hidden = !wantOut;
   }
   // once you are found, the headline asks for the gesture and the ring tracks it
   const raise = P.raiseSince != null ? Math.min(1, (now - P.raiseSince) / 500) : 0;
@@ -701,6 +715,7 @@ async function beginDance(routine = null) {
     $('digit').textContent = '';
     $('move-name').textContent = ''; $('move-cap').textContent = '';
     $('sync').classList.add('warm');
+    clearGrade();
     $('sync').classList.toggle('watch', app.watch || !app.camera);
     document.documentElement.style.setProperty('--sync', '0%');
     const best = store.get('fy.bestByDance', {})[r.id]?.bestSync;
@@ -769,26 +784,33 @@ function setMove(seg, next) {
   announce(seg.move.name, true);
 }
 const GRADE = [
-  { min: 0.85, word: 'Perfect', tone: 'perfect', icon: '<svg viewBox="0 0 24 24"><path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z"/></svg>' },
-  { min: 0.7, word: 'Great', tone: 'great', icon: '<svg viewBox="0 0 24 24"><path d="M6 17l6-6 6 6M6 11l6-6 6 6"/></svg>' },
-  { min: 0.5, word: 'Good', tone: 'good', icon: '<svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>' },
+  { min: 0.85, word: 'Perfect', tone: 'perfect' },
+  { min: 0.7, word: 'Great', tone: 'great' },
+  { min: 0.5, word: 'Good', tone: 'good' },
 ];
+const KEEP = { min: 0, word: 'Keep going', tone: 'keep' };
 const gradeOf = (sim) => GRADE.find((g) => sim >= g.min) || null;
+const UP_ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 11l6-6 6 6"/></svg>';
 
+/** The grade word sits inside the sync row, in its colour, and stays until the next phrase.
+ * It pulses when it changes, with an up arrow only when it got better. */
 function showGrade(g, gold) {
-  // the grade lands next to the sync bar, where the eye already is
   const slot = $('grade-slot');
-  slot.innerHTML = '';
-  const el = document.createElement('span');
-  el.className = `grade ${g.tone}`;
-  el.innerHTML = `${g.icon}<span>${g.word}${gold ? ' · Gold' : ''}</span>`;
-  slot.appendChild(el);
-  clearTimeout(app.gradeTimer);
-  app.gradeTimer = setTimeout(() => el.remove(), 1400);
+  let el = slot.firstElementChild;
+  if (!el) { el = document.createElement('span'); slot.appendChild(el); }
+  const prev = app.lastGrade;
+  const rank = (x) => (x ? x.min : -1);
+  const better = prev && rank(g) > rank(prev);
+  const changed = !prev || prev.word !== g.word || !!app.lastGold !== !!gold;
+  app.lastGrade = g; app.lastGold = gold;
+  el.className = `grade ${g.tone}${gold ? ' gold' : ''}`;
+  el.innerHTML = `${better ? UP_ARROW : ''}<span>${g.word}${gold ? ' · Gold' : ''}</span>`;
+  if (changed && !S.reduced) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
   if (g.tone === 'perfect') view.pulseRim(0.4);
   const now = performance.now();
   if ((g.tone === 'perfect' || g.tone === 'great') && now - (app.gradeSaidAt || 0) > 4000) { app.gradeSaidAt = now; announce(g.word); }
 }
+function clearGrade() { $('grade-slot').innerHTML = ''; app.lastGrade = null; app.lastGold = false; }
 function stageChip(text, ms = 3000, cls = '') {
   const c = document.createElement('div');
   c.className = `chip ${cls}`; c.textContent = text;
@@ -863,6 +885,8 @@ function updateSync() {
   if (warm) return;
   const v = rollingSync();
   document.documentElement.style.setProperty('--sync', `${v}%`);
+  // the grade word appears as soon as the bar means something, then follows each phrase
+  if (!app.lastGrade && !app.watch) showGrade(gradeOf(v / 100) || KEEP, false);
   const now = performance.now();
   if (now - syncAriaAt > 2000) { syncAriaAt = now; $('sync').setAttribute('aria-valuenow', String(v)); }
 }
@@ -877,7 +901,7 @@ function closePhrase(at) {
   // Great and Perfect only when the body actually made the shape, not only kept time
   if (g && g.min >= 0.7 && offShare > 0.3) g = GRADE[2];
   const gold = at.seg.gold && g && g.min >= 0.7;
-  if (g) showGrade(g, gold);
+  showGrade(g || KEEP, gold);
   if (gold) { app.goldCount++; music.chime(0.06); goldFlash(); }
   if (g && g.min >= 0.7) { app.fireRun++; if (app.fireRun === 3 && !app.saidFire) { app.saidFire = true; stageChip('On fire', 2000); view.pulseRim(0.3); } }
   else app.fireRun = 0;
@@ -948,16 +972,6 @@ function limbErrors(user, coach, weights = {}) {
   }
   return worst;
 }
-/** A short cue for a limb, in mirror terms: "Left hand higher". */
-function cueFor(err) {
-  const side = err.key[0] === 'l' ? 'Left' : 'Right';
-  const part = PART[err.key.slice(1)];
-  const dx = err.coach[0] - err.user[0], dy = err.coach[1] - err.user[1];
-  let dir;
-  if (Math.abs(dy) >= Math.abs(dx)) dir = dy > 0 ? 'higher' : 'lower';
-  else dir = (dx < 0) === (side === 'Left') ? 'out' : 'in';
-  return `${side} ${part} ${dir}`;
-}
 /** Maps a normalised video landmark to overlay pixels, matching object-fit: cover and the mirrored video. */
 function videoMapper(c, video) {
   const w = c.width, h = c.height;
@@ -995,53 +1009,88 @@ function drawOverlay(at, t) {
   if (!settings.guide || !at || at.phase !== 'move' || app.watch || app.teaching || !app.limbErr) { app.fix = null; return; }
   const err = app.limbErr;
   const now = performance.now();
-  // one limb at a time, and it only changes when another is clearly worse
+  // one limb at a time. Once shown, a hint holds for at least 600 ms before it can change or fade.
   let f = app.fix;
-  if (!f || (f.key !== err.key && (err.ang > f.ang + 0.18 || f.alpha < 0.05))) f = app.fix = { key: err.key, ang: err.ang, alpha: f && f.key === err.key ? f.alpha : 0, last: null, speed: 0 };
+  const held = f && f.shownAt && now - f.shownAt < 600;
+  if (!f || (!held && f.key !== err.key && (err.ang > f.ang + 0.18 || f.alpha < 0.05))) f = app.fix = { key: err.key, ang: err.ang, alpha: f && f.key === err.key ? f.alpha : 0, last: null, speed: 0, shownAt: 0 };
   if (f.key === err.key) { f.ang = err.ang; f.err = err; }
   const [ia, ib] = LIMB_LM[f.key];
   const p = P(ia), q = P(ib);
-  // fast moves blur the outline away from the body, so the hint fades while the limb flies
+  // fast moves blur the outline away from the body, so a new hint waits while the limb flies
   if (f.last) { const d = Math.hypot(q[0] - f.last[0], q[1] - f.last[1]) / Math.max(1, now - f.lastAt) * 1000; f.speed = f.speed * 0.7 + d * 0.3; }
   f.last = [q[0], q[1]]; f.lastAt = now;
-  const want = f.ang > OFF_ANG && Math.min(p[2], q[2]) > 0.5 && f.speed < Math.max(360, h * 0.5) ? 1 : 0;
-  f.alpha += (want - f.alpha) * 0.15;
+  const seenLimb = Math.min(p[2], q[2]) > 0.5;
+  const off = f.ang > OFF_ANG && seenLimb;
+  // a hint starts only while the limb is calm, then stays solid for at least 900 ms (longer while
+  // the limb is still off), so it never flickers half-visible
+  if (!f.shownAt && off && f.speed < Math.max(360, h * 0.5)) f.shownAt = now;
+  const want = f.shownAt && seenLimb && (now - f.shownAt < 900 || off) ? 1 : 0;
+  f.alpha += (want - f.alpha) * (want ? 0.5 : 0.3);
+  if (!want && f.alpha < 0.05) f.shownAt = 0;
   if (f.alpha < 0.02 || !f.err) return;
   const s = Math.max(1, h / 700);
+  const e = f.err;
+  // where the end of the limb should be: from the same start joint, along Future You's direction
+  const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  let cx = e.coach[0], cy = -e.coach[1];
+  const cl = Math.hypot(cx, cy) || 1; cx /= cl; cy /= cl;
+  const T = [p[0] + cx * len, p[1] + cy * len];
+  let ax = T[0] - q[0], ay = T[1] - q[1];
+  const dist = Math.hypot(ax, ay) || 1; ax /= dist; ay /= dist;
   g.globalAlpha = f.alpha;
-  // the limb, thick and soft
-  g.strokeStyle = WARM; g.shadowColor = WARM; g.shadowBlur = 22 * s;
-  g.lineWidth = 16 * s; g.globalAlpha = f.alpha * 0.35;
-  g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
-  g.lineWidth = 7 * s; g.globalAlpha = f.alpha;
+  // the limb: one solid warm stroke, the same colour as the arrow and the pill border
+  g.strokeStyle = WARM; g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 6 * s;
+  g.lineWidth = 8 * s;
   g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
   g.shadowBlur = 0;
-  // the arrow: where the end of the limb should go
-  const e = f.err;
-  let ax = e.coach[0] - e.user[0], ay = -(e.coach[1] - e.user[1]);
-  const al = Math.hypot(ax, ay) || 1; ax /= al; ay /= al;
-  const x0 = q[0] + ax * 16 * s, y0 = q[1] + ay * 16 * s, x1 = x0 + ax * 30 * s, y1 = y0 + ay * 30 * s;
-  g.lineWidth = 5 * s; g.strokeStyle = WARM;
+  // the target: a hollow ring where the hand (or elbow, knee, foot) should go
+  g.lineWidth = 3 * s; g.setLineDash([5 * s, 5 * s]);
+  g.beginPath(); g.arc(T[0], T[1], 14 * s, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+  // the arrow: from the end of the limb toward the target
+  const reach = Math.max(18 * s, Math.min(dist - 18 * s, 70 * s));
+  const x0 = q[0] + ax * 12 * s, y0 = q[1] + ay * 12 * s, x1 = q[0] + ax * reach, y1 = q[1] + ay * reach;
+  g.lineWidth = 5 * s;
   g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
   const hx = -ay, hy = ax;
-  g.beginPath(); g.moveTo(x1 + ax * 4 * s, y1 + ay * 4 * s); g.lineTo(x1 - ax * 9 * s + hx * 9 * s, y1 - ay * 9 * s + hy * 9 * s); g.lineTo(x1 - ax * 9 * s - hx * 9 * s, y1 - ay * 9 * s - hy * 9 * s); g.closePath();
+  g.beginPath(); g.moveTo(x1 + ax * 6 * s, y1 + ay * 6 * s); g.lineTo(x1 - ax * 8 * s + hx * 9 * s, y1 - ay * 8 * s + hy * 9 * s); g.lineTo(x1 - ax * 8 * s - hx * 9 * s, y1 - ay * 8 * s - hy * 9 * s); g.closePath();
   g.fillStyle = WARM; g.fill();
-  // the cue, in a dark pill just past the arrow, kept inside the picture
+  // the cue in a solid dark pill, kept 16 px inside the camera pane
   if (settings.captions) {
-    const text = cueFor(e);
-    g.font = `700 ${Math.round(15 * s)}px Archivo, system-ui, sans-serif`;
-    const tw = g.measureText(text).width, ph = 30 * s, pw = tw + 24 * s;
-    // the pill goes on the outside of the body, never across it
     const mid = (P(MP.lSh)[0] + P(MP.rSh)[0]) / 2;
+    const text = cueOnScreen(e.key, q, T, mid);
+    g.font = `700 ${Math.round(16 * s)}px Archivo, system-ui, sans-serif`;
+    const tw = g.measureText(text).width, ph = 34 * s, dot = 8 * s, pw = tw + 30 * s + dot;
     const out = q[0] >= mid ? 1 : -1;
-    let tx = out > 0 ? Math.max(q[0], x1) + 20 * s : Math.min(q[0], x1) - 20 * s - pw, ty = Math.max(q[1], y1) + 6 * s;
-    tx = Math.max(8, Math.min(w - pw - 8, tx)); ty = Math.max(8, Math.min(h - ph - 8, ty));
-    g.fillStyle = 'rgba(5,5,10,0.78)';
+    const inset = 16;
+    // beside the limb on the outside; if the pane edge pushes it back over the limb, put it below
+    const xs = [p[0], q[0], T[0]], ys = [p[1], q[1], T[1]];
+    const bx0 = Math.min(...xs) - 18 * s, bx1 = Math.max(...xs) + 18 * s, by0 = Math.min(...ys) - 18 * s, by1 = Math.max(...ys) + 18 * s;
+    let tx = out > 0 ? bx1 + 6 * s : bx0 - 6 * s - pw;
+    let ty = (q[1] + T[1]) / 2 - ph / 2;
+    const clampX = (x) => Math.max(inset, Math.min(w - pw - inset, x));
+    const clampY = (y) => Math.max(inset + 40, Math.min(h - ph - inset - 56, y));
+    tx = clampX(tx); ty = clampY(ty);
+    if (tx < bx1 && tx + pw > bx0 && ty < by1 && ty + ph > by0) { tx = clampX((q[0] + T[0]) / 2 - pw / 2); ty = clampY(by1 + 8 * s); }
+    g.globalAlpha = f.alpha;
+    g.fillStyle = 'rgba(10,10,14,0.85)';
     g.beginPath(); g.roundRect?.(tx, ty, pw, ph, ph / 2); g.fill();
-    g.fillStyle = WARM; g.textBaseline = 'middle';
-    g.fillText(text, tx + 12 * s, ty + ph / 2 + 1);
+    g.lineWidth = 1; g.strokeStyle = WARM; g.stroke();
+    g.beginPath(); g.arc(tx + 14 * s + dot / 2, ty + ph / 2, dot / 2, 0, Math.PI * 2); g.fillStyle = WARM; g.fill();
+    g.fillStyle = '#FFFFFF'; g.textBaseline = 'middle';
+    g.fillText(text, tx + 22 * s + dot, ty + ph / 2 + 1);
   }
   g.globalAlpha = 1;
+}
+/** The cue from what is drawn: up or down if the move is mostly vertical, else in (toward the
+ * body's middle) or out. Screen terms, so the words always match the arrow. */
+function cueOnScreen(key, q, T, mid) {
+  const side = key[0] === 'l' ? 'Left' : 'Right';
+  const part = PART[key.slice(1)];
+  const dx = T[0] - q[0], dy = T[1] - q[1];
+  let dir;
+  if (Math.abs(dy) >= Math.abs(dx)) dir = dy < 0 ? 'higher' : 'lower';
+  else dir = Math.abs(T[0] - mid) < Math.abs(q[0] - mid) ? 'in' : 'out';
+  return `${side} ${part} ${dir}`;
 }
 
 // ---------------- pause, away, camera lost ----------------
@@ -1184,7 +1233,7 @@ function outcome(L, rec) {
   if (L.watch) return L.secs >= 45 ? { head: 'Did you dance along?', sub: '', ask: true } : { head: 'Nice start.', sub: `${more} s more counts today.`, ask: false };
   if (L.secs < 45) return { head: 'Nice start.', sub: `${more} s more counts today.`, ask: false };
   if (L.tracked < 0.5) return { head: 'Were you dancing?', sub: 'We lost sight of you.', ask: true };
-  if (rec?.counted) return { head: L.sum.score >= 70 ? 'Day counted. Great one.' : 'Day counted.', sub: '', ask: false };
+  if (rec?.counted) return { head: `Day ${prog.days.length} done.`, sub: '', ask: false };
   return { head: 'Nice one.', sub: '', ask: false };
 }
 
@@ -1264,27 +1313,35 @@ function renderResults(rec) {
   const segs = L.segAvgs.filter((x) => MOVES[x.moveId] && x.moveId !== 'victory');
   const weakest = segs.length ? segs.reduce((a, b) => (b.avg < a.avg ? b : a)) : null;
   const practice = weakest && weakest.avg < 60 && !L.practice ? weakest : null;
-  // one stat row: sync, the trickiest move, time danced. Only facts we know.
+  // one stat row that leads with good news: Sync when it went up, else your best move.
+  // Without a score, the time you danced is the number. Only facts we know.
   const sc = L.sum.score;
-  const g = gradeOf(sc / 100);
-  $('hero-word').textContent = 'Sync';
-  $('hero-num').textContent = scored ? `${sc}%` : 'Off';
-  $('hero').querySelector('.main').classList.toggle('gold', scored && !!g && g.tone === 'perfect');
-  $('hero').querySelector('.main').classList.toggle('dim', !scored);
-  $('stat-tricky').hidden = !(scored && weakest);
-  if (scored && weakest) $('stat-tricky-v').textContent = MOVES[weakest.moveId].name;
+  const best = segs.length ? segs.reduce((a, b) => (b.avg > a.avg ? b : a)) : null;
+  const pb = app.prevBest;
+  const up = scored && pb?.lastSync != null && sc > pb.lastSync;
   const secs = Math.round(L.secs);
-  $('stat-time-v').textContent = secs >= 60 ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : `${secs} s`;
+  const timeText = secs >= 60 ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : `${secs} s`;
+  const main = $('hero').querySelector('.main');
+  main.classList.remove('gold', 'dim');
+  $('stat-2').hidden = !scored; $('stat-time').hidden = !scored;
   let note = '';
-  if (scored) {
-    const pb = app.prevBest;
-    note = 'Your first score. Beat it next time.';
-    if (pb?.bestSync != null && sc > pb.bestSync) note = 'Your best yet.';
-    else if (pb?.lastSync != null && sc > pb.lastSync) note = `Up ${sc - pb.lastSync} on last time.`;
-    else if (practice) note = `${MOVES[practice.moveId].name} needs the most work.`;
-    else if (pb?.lastSync != null) note = 'Steady. Keep showing up.';
-  } else if (L.watch || !L.usedCamera) note = 'Turn the camera on next time for a Sync score.';
-  else if (L.tracked < 0.5) note = 'Stand where the camera sees all of you for a Sync score.';
+  if (scored && (up || !best)) {
+    $('hero-word').textContent = 'Sync';
+    $('hero-num').textContent = `${sc}%`;
+    if (best) { $('stat-2-l').textContent = 'Best move'; $('stat-2-v').textContent = `${MOVES[best.moveId].name} ${Math.round(best.avg)}%`; } else $('stat-2').hidden = true;
+    note = pb?.bestSync != null && sc > pb.bestSync ? `Your best yet, up ${sc - pb.lastSync} on last time.` : `Up ${sc - pb.lastSync} on last time.`;
+    main.classList.toggle('gold', sc >= 85);
+  } else if (scored) {
+    $('hero-word').textContent = `Best move · ${MOVES[best.moveId].name}`;
+    $('hero-num').textContent = `${Math.round(best.avg)}%`;
+    $('stat-2-l').textContent = 'Sync'; $('stat-2-v').textContent = `${sc}%`;
+    note = pb?.lastSync == null ? 'Your first score. Beat it tomorrow.' : '';
+  } else {
+    $('hero-word').textContent = 'Danced';
+    $('hero-num').textContent = timeText;
+    note = L.tracked < 0.5 && L.usedCamera && !L.watch ? 'Stand where the camera sees all of you for a score.' : 'Turn the camera on for a score.';
+  }
+  $('stat-time-v').textContent = timeText;
   $('hero-note').textContent = note;
   // quiet row: only known, non-zero facts
   const bits = [];
@@ -1480,6 +1537,7 @@ function frame(now) {
   if (sc === 'results' && performance.now() - (app.victoryAt || 0) > 400 && performance.now() - (app.victoryAt || 0) < 4200) coachSpec = S.seated ? seatedSpec(movePose(MOVES.victory, 0)) : movePose(MOVES.victory, 0);
   if (sc === 'away') coachSpec = waveSpec(now / 1000);
   if (sc === 'setup') coachSpec = S.seated ? seatedSpec(raiseSpec(now / 1000)) : raiseSpec(now / 1000);
+  if (app.test?.pose) coachSpec = movePose(MOVES[app.test.pose], app.test.beat ?? MOVES[app.test.pose].key ?? 0); // automated tests: hold one move's key pose
   const coachDirs = dirsFromSpec(coachSpec);
   // the guide runs half a beat ahead in the count-in and before a move change
   let ghostDirs = coachDirs;
@@ -1497,7 +1555,7 @@ function frame(now) {
   }
   app.teaching = dancing && follow === 0;
   app.presence += (follow - app.presence) * Math.min(1, dt * 4);
-  const src = app.presence > 0.01 && app.userDirs ? blendDirs(coachDirs, app.userDirs, app.presence) : coachDirs;
+  const src = app.presence > 0.01 && app.userDirs ? followDirs(coachDirs, app.userDirs, app.presence) : coachDirs;
   view.render(enhanceDirs(src, view.level, (t * tl.bpm) / 60, S.reduced), dt, { ghostDirs });
   if (app.todayLabel) placeFloorLabel();
 
@@ -1515,7 +1573,22 @@ function frame(now) {
     flow.go('setup');
   }
   if ((dancing && sc !== 'play') || sc === 'setup') drawOverlay(null, t);
-  if (dancing) strip.render(app.timeline || introTl, timelineAt(app.timeline || introTl, t).beat, { seated: S.seated });
+  if (dancing) strip.render(app.timeline || introTl, timelineAt(app.timeline || introTl, t).beat, { seated: S.seated, cx: view.focus.x });
+}
+
+/** Future You mirrors you only where you are already close to the move. A limb that is off keeps
+ * the move's good form, so Future You never copies a mistake back at you. */
+const FOLLOW_LIMBS = ['lUpper', 'lFore', 'rUpper', 'rFore', 'lThigh', 'lShin', 'rThigh', 'rShin'];
+function followDirs(coach, user, amt) {
+  const out = blendDirs(coach, user, amt * 0.6);
+  for (const k of FOLLOW_LIMBS) {
+    if (/Thigh|Shin/.test(k) && !user.legsKnown) { out[k] = coach[k]; continue; }
+    const ang = Math.acos(Math.max(-1, Math.min(1, v.dot(coach[k], user[k]))));
+    const close = Math.max(0, Math.min(1, (0.75 - ang) / 0.4)); // full under 20 degrees, none past 43
+    out[k] = v.norm(v.lerp(coach[k], user[k], amt * close));
+  }
+  out.legsKnown = true;
+  return out;
 }
 
 function placeFloorLabel() {
@@ -1523,7 +1596,7 @@ function placeFloorLabel() {
   const sc = flow.screen;
   let p = null;
   if (sc === 'home') { fl.textContent = 'You in 30 days'; p = view.projectPoint(0.55, FLOOR_Y, -0.9); }
-  else if (sc === 'results' && app.todayLabel) p = view.projectPoint(0, FLOOR_Y, 1.25);
+  else if (sc === 'results' && app.todayLabel) p = view.projectPoint(0, FLOOR_Y, 0.85);
   if (!p) { fl.classList.remove('on'); return; }
   const r = $('future').getBoundingClientRect();
   fl.style.left = `${r.left + p.x}px`;
@@ -1604,7 +1677,7 @@ function wire() {
   $('btn-again').addEventListener('click', () => { const L = app.last; if (L?.watch) startWatch(); else startSetup(); });
   $('btn-another').addEventListener('click', () => { flow.go('home'); showPicker(); });
   $('btn-see-progress').addEventListener('click', () => flow.go('progress'));
-  $('btn-count').addEventListener('click', () => { const rec = recordLast(); if (rec) { app.rec = rec; renderResults(rec); $('results-ask').hidden = true; $('results-title').textContent = 'Day counted.'; view.setToday(rec.counted ? 1 : 0.5, true); setTodayLabel(!!rec.counted); if (rec.leveledUp) showLevelUp(rec); updateLevelChip(); } });
+  $('btn-count').addEventListener('click', () => { const rec = recordLast(); if (rec) { app.rec = rec; renderResults(rec); $('results-ask').hidden = true; $('results-title').textContent = `Day ${prog.days.length} done.`; view.setToday(rec.counted ? 1 : 0.5, true); setTodayLabel(!!rec.counted); if (rec.leveledUp) showLevelUp(rec); updateLevelChip(); } });
   $('btn-nocount').addEventListener('click', () => { $('results-ask').hidden = true; });
   $('btn-practice').addEventListener('click', () => {
     const id = $('btn-practice').dataset.move;

@@ -22,6 +22,12 @@ const BUILDS = {
 };
 
 const FLOOR_Y = -(BODY.thigh + BODY.shin) - 0.055;
+// Future You's own proportions: legs a touch shorter than the scoring skeleton, so it reads as a
+// person and not a mannequin. Directions are the same, so the pose is the same.
+const AV_BODY = { ...BODY, thigh: 0.4, shin: 0.39 };
+const AV_FLOOR = -(BODY.thigh + BODY.shin);
+/** Floor ring radius limits (metres): always around the feet, never off screen. */
+const RING_MIN = 0.5, RING_MAX = 0.66;
 
 // ---------- materials ----------
 // The light body: a dark core lit only from its own edges, cyan at the feet rising to violet at the
@@ -126,14 +132,15 @@ function mergeGeos(list) {
   return out;
 }
 
-/** A hand: palm, four fingers held together with a little spread, and a thumb. +y runs from wrist to fingertips. */
+/** A hand: a soft mitten (palm and fingers as one shape) with a thumb. +y runs from wrist to fingertips.
+ * At this camera distance separate fingers read as claws, so the hand stays one calm shape. */
 function handGeo(side) {
   const M = (x, y, z, rz = 0, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, rz)), new THREE.Vector3(sx, sy, sz));
-  const parts = [[new THREE.SphereGeometry(1, 20, 14), M(0, 0.045, 0, 0, 0.038, 0.05, 0.017)]];
-  const fingers = [[-0.022, 0.044, 0.15], [-0.0075, 0.05, 0.05], [0.0075, 0.048, -0.04], [0.021, 0.04, -0.14]];
-  for (const [x, len, rz] of fingers) parts.push([new THREE.CapsuleGeometry(0.0085, len, 4, 10), M(x, 0.085 + len / 2, 0, rz * 0.35)]);
-  parts.push([new THREE.CapsuleGeometry(0.0095, 0.036, 4, 10), M(side * -0.036, 0.04, 0.004, side * 0.75)]);
-  return mergeGeos(parts);
+  return mergeGeos([
+    [new THREE.SphereGeometry(1, 24, 16), M(0, 0.05, 0, 0, 0.036, 0.05, 0.019)],
+    [new THREE.CapsuleGeometry(0.019, 0.05, 6, 16), M(0, 0.095, 0, 0, 1.75, 1, 0.8)],
+    [new THREE.CapsuleGeometry(0.011, 0.03, 4, 10), M(side * -0.034, 0.045, 0.006, side * 0.6)],
+  ]);
 }
 
 function radialTexture(stops) {
@@ -166,7 +173,7 @@ function geos() {
     knee: new THREE.SphereGeometry(0.056, 20, 14),
     ankle: new THREE.SphereGeometry(0.037, 16, 12),
     lHand: handGeo(-1), rHand: handGeo(1),
-    foot: new THREE.CapsuleGeometry(0.038, 0.13, 6, 16),
+    foot: new THREE.CapsuleGeometry(0.046, 0.15, 6, 16),
   });
   return GEO;
 }
@@ -241,11 +248,13 @@ function poseRig(rig, j, d, build) {
     hand.scale.setScalar(bd.limb * 1.05);
   }
   // feet point forward, tilting a little with the shin
-  for (const [foot, an, kn] of [[P.lFoot, j.lAn, j.lKn], [P.rFoot, j.rAn, j.rKn]]) {
-    foot.position.set(an[0], an[1] - 0.03, an[2] + 0.055);
+  // feet point forward and a little out, so they read as feet from the front, not stubs
+  for (const [foot, an, kn, sd] of [[P.lFoot, j.lAn, j.lKn, -1], [P.rFoot, j.rAn, j.rKn, 1]]) {
+    const yaw = sd * 0.38;
+    foot.position.set(an[0] + Math.sin(yaw) * 0.06, an[1] - 0.035, an[2] + Math.cos(yaw) * 0.06);
     const shz = (an[2] - kn[2]) / (Math.hypot(an[0] - kn[0], an[1] - kn[1], an[2] - kn[2]) || 1);
-    foot.rotation.set(Math.PI / 2 + Math.max(-0.6, Math.min(0.9, shz * 1.2)), 0, 0);
-    foot.scale.set(1, 1, 0.6);
+    foot.rotation.set(Math.PI / 2 + Math.max(-0.6, Math.min(0.9, shz * 1.2)), yaw, 0, 'YXZ');
+    foot.scale.set(1.15, 1, 0.55);
   }
 }
 
@@ -263,13 +272,26 @@ class Trail {
     for (let i = 0; i < this.n - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     geo.setIndex(idx);
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { color: { value: new THREE.Color(color) } },
+      uniforms: { color: { value: new THREE.Color(color) }, fade: { value: 0 } },
       vertexShader: 'attribute float alpha; varying float vA; void main(){ vA = alpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: 'uniform vec3 color; varying float vA; void main(){ gl_FragColor = vec4(color * 1.4, vA); }',
+      fragmentShader: 'uniform vec3 color; uniform float fade; varying float vA; void main(){ gl_FragColor = vec4(color * 1.4, vA * fade); }',
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.frustumCulled = false;
+    this.speed = 0; this.prev = null;
+  }
+  /** Trails only show while the hand or foot is really moving, so a still Future You has none. */
+  motion(p, dt) {
+    if (this.prev && dt > 0) {
+      const sp = Math.hypot(p.x - this.prev[0], p.y - this.prev[1], p.z - this.prev[2]) / dt;
+      this.speed += (sp - this.speed) * Math.min(1, dt * 8);
+    }
+    this.prev = [p.x, p.y, p.z];
+    const k = Math.max(0, Math.min(1, (this.speed - 0.7) / 0.9));
+    const u = this.mat.uniforms.fade;
+    u.value += (k - u.value) * Math.min(1, dt * 6);
+    if (u.value < 0.02 && this.points.length > 2) this.points.length = 2;
   }
   push(p) {
     const last = this.points[0];
@@ -390,9 +412,10 @@ export class AvatarView {
     this.shadow = shadow;
     s.add(shadow);
 
-    // beat ring: expands from the feet over one beat
+    // floor ring: one size, just around the feet. It brightens on the beat instead of growing.
     this.ringMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 96), this.ringMat);
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.955, 1, 160), this.ringMat);
+    this.ringR = 0.56;
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.position.y = FLOOR_Y + 0.004;
     s.add(this.ring);
@@ -405,12 +428,12 @@ export class AvatarView {
         void main(){ float a = atan(vP.x, -vP.y) / 6.2831853; a = fract(a + 1.0); if (a > progress) discard; gl_FragColor = vec4(color * 1.6 * alpha, alpha); }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     });
-    this.today = new THREE.Mesh(new THREE.RingGeometry(1.16, 1.2, 160), this.todayMat);
+    this.today = new THREE.Mesh(new THREE.RingGeometry(0.76, 0.8, 160), this.todayMat);
     this.today.rotation.x = -Math.PI / 2;
     this.today.position.y = FLOOR_Y + 0.005;
     this.today.visible = false;
     s.add(this.today);
-    this.todayTrack = new THREE.Mesh(new THREE.RingGeometry(1.17, 1.19, 160), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.06, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.todayTrack = new THREE.Mesh(new THREE.RingGeometry(0.77, 0.79, 160), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.06, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.todayTrack.rotation.x = -Math.PI / 2;
     this.todayTrack.position.y = FLOOR_Y + 0.004;
     this.todayTrack.visible = false;
@@ -511,9 +534,9 @@ export class AvatarView {
     this.level = Math.max(1, Math.min(10, level));
     const L = this.level;
     const rm = this.reducedMotion;
-    // level 1 already has its signature: hand trails and sparks on the beat. Levels add more light.
-    this.trails.lWr.mesh.visible = this.trails.rWr.mesh.visible = !rm;
-    this.trails.lWr.width = this.trails.rWr.width = L >= 2 ? 0.03 : 0.018;
+    // level 1: sparks on the beat. Level 2 adds hand trails. Every level after adds more light.
+    this.trails.lWr.mesh.visible = this.trails.rWr.mesh.visible = L >= 2 && !rm;
+    this.trails.lWr.width = this.trails.rWr.width = L >= 4 ? 0.03 : 0.024;
     this.shell.uniforms.thick.value = L >= 3 ? 0.015 : 0.012;
     this.auraLevel = L >= 4 ? 0.16 : 0.05;
     this.trails.lAn.mesh.visible = this.trails.rAn.mesh.visible = L >= 5 && !rm;
@@ -577,10 +600,13 @@ export class AvatarView {
     const cam = this.camera;
     cam.aspect = aspect;
     const t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-    const boxH = 2.4, boxW = 1.9;
+    // the framed box runs from just under the floor to f.top (world metres); 1.42 leaves room for
+    // arms overhead, lower values frame Future You tighter
     const f = this.focus;
+    const y0 = -0.98, y1 = f.top ?? 1.42;
+    const boxH = y1 - y0, boxW = 1.9;
     const dist = Math.max(boxH / (f.h * 2 * t), boxW / (0.92 * 2 * t * aspect));
-    const cy = 0.22;
+    const cy = (y0 + y1) / 2;
     cam.position.set(0, cy - Math.tan(THREE.MathUtils.degToRad(2)) * dist, dist);
     cam.lookAt(0, cy, 0);
     cam.setViewOffset(w, h, (0.5 - f.x) * w, (0.5 - f.y) * h, w, h);
@@ -621,21 +647,28 @@ export class AvatarView {
   /** Pose Future You (and the guide) and draw a frame. */
   render(dirs, dt = 1 / 60, { ghostDirs = null } = {}) {
     this.time += dt;
-    const seatY = FLOOR_Y + BODY.shin + 0.09;
+    const seatY = FLOOR_Y + AV_BODY.shin + 0.09;
     if (dirs) {
-      const j = jointsFromDirs(dirs, BODY, { seated: this.seated, seatY });
+      const j = jointsFromDirs(dirs, AV_BODY, { seated: this.seated, seatY, floorY: AV_FLOOR });
       this.lastJoints = j;
       poseRig(this.rig, j, dirs, this.build);
       if (this.seated) this.stool.position.set(j.pelvis[0], FLOOR_Y + 0.44, j.pelvis[2] - 0.02);
       this.shadow.position.set(j.pelvis[0], FLOOR_Y + 0.003, 0.04);
-      for (const k of ['lWr', 'rWr', 'lAn', 'rAn']) if (this.trails[k].mesh.visible) this.trails[k].push({ x: j[k][0], y: j[k][1], z: j[k][2] + 0.02 });
+      for (const k of ['lWr', 'rWr', 'lAn', 'rAn']) {
+        const tr = this.trails[k];
+        if (!tr.mesh.visible) continue;
+        const p = { x: j[k][0], y: j[k][1], z: j[k][2] + 0.02 };
+        tr.motion(p, dt); tr.push(p);
+      }
+      const span = Math.max(Math.abs(j.lAn[0]), Math.abs(j.rAn[0])) + 0.2;
+      this.ringR += (Math.max(RING_MIN, Math.min(RING_MAX, span)) - this.ringR) * Math.min(1, dt * 1.5);
       this.halo.position.set(j.head[0], j.head[1] + 0.17, j.head[2]);
       this.aura.position.set(j.pelvis[0], j.pelvis[1] + 0.3, -0.45);
     }
     if (this.ghost.group.visible) {
       const gd = ghostDirs || dirs;
       if (gd) {
-        const gj = jointsFromDirs(gd, BODY, { seated: this.seated, seatY });
+        const gj = jointsFromDirs(gd, AV_BODY, { seated: this.seated, seatY, floorY: AV_FLOOR });
         poseRig(this.ghost, gj, gd, this.build);
       }
       if (this.ghostMode === 'future') { this.ghost.group.position.set(0.55, 0, -0.9); this.ghost.group.scale.setScalar(1.08); }
@@ -662,12 +695,13 @@ export class AvatarView {
     // floor pulse, max 15% lift
     this.poolMat.color.setScalar(1 + (rm ? 0 : this.beatPulse * 0.15));
     // beat ring
-    if (!rm && this.ringT != null && this.ringT < 1) {
-      this.ringT += dt * 1.9;
-      const r = 0.3 + this.ringT * 1.3;
+    {
+      if (this.ringT != null && this.ringT < 1) this.ringT += dt * 1.9;
+      const k = rm || this.ringT == null ? 0 : Math.max(0, 1 - this.ringT);
+      const r = this.ringR * (1 + 0.025 * k);
       this.ring.scale.set(r, r, 1);
-      this.ringMat.opacity = 0.2 * (1 - this.ringT);
-    } else this.ringMat.opacity = 0;
+      this.ringMat.opacity = this.today.visible ? 0 : 0.1 + 0.18 * k;
+    }
     // aura
     const target = (this.auraLevel ?? 0) + (rm ? 0 : this.beatPulse * 0.08);
     this.aura.material.opacity += (target - this.aura.material.opacity) * Math.min(1, dt * 6);

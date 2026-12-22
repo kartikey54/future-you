@@ -212,11 +212,11 @@ async function deadCam() {
   await page.waitForFunction(() => window.__fyd.camera, null, { timeout: 40000 });
   report.deadCamSkipMs = Date.now() - t0;
   await page.waitForTimeout(400);
-  const toast = await page.textContent('#toast');
+  const toast = await page.textContent('#cam-note');
   const label = await page.evaluate(() => window.__fyd.camInfo.label);
   await shot(page, 'desk-15-dead-camera-skipped');
   check(/EMEET/.test(label), `dead built-in skipped, EMEET opened (${label})`);
-  check(/Using EMEET SmartCam S600\. FaceTime HD Camera showed no picture\./.test(toast || ''), `skip toast says so (${toast})`);
+  check(/Using EMEET SmartCam S600\. FaceTime HD Camera showed no picture\./.test(toast || ''), `skip note on the camera chip says so (${toast})`);
   check(report.deadCamSkipMs < (gpu.includes('--enable-gpu') ? 4000 : 30000), `dead camera skipped in ${report.deadCamSkipMs} ms`);
   await page.click('#cam-chip');
   await page.waitForTimeout(2500);
@@ -242,7 +242,7 @@ async function deadCam() {
   await o2.page.click('#btn-start');
   await o2.page.waitForFunction(() => window.__fyd.camera, null, { timeout: 40000 });
   const label2 = await o2.page.evaluate(() => window.__fyd.camInfo.label);
-  const toast2 = await o2.page.evaluate(() => document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent);
+  const toast2 = await o2.page.evaluate(() => ['toast', 'cam-note'].map((id) => document.getElementById(id)).filter((e) => !e.hidden).map((e) => e.textContent).join(' '));
   check(/EMEET/.test(label2) && !/showed no picture/.test(toast2), 'second visit opens the EMEET with no step');
   closeOut('dead camera, second visit', o2);
   await o2.browser.close();

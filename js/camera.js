@@ -187,7 +187,15 @@ export async function listCameras() {
   if (!navigator.mediaDevices?.enumerateDevices) return [];
   const all = await navigator.mediaDevices.enumerateDevices();
   const dead = loadDead();
-  return all.filter((d) => d.kind === 'videoinput').map((d, i) => ({ deviceId: d.deviceId, label: d.label, name: niceLabel(d.label, i), dead: isKnownDead(d, dead) }));
+  const vids = all.filter((d) => d.kind === 'videoinput');
+  const saved = loadSaved();
+  return vids.map((d, i) => {
+    // no label yet (before permission) or a test device: use the name we saved, else a plain one
+    let name = niceLabel(d.label, i);
+    if (/^Camera \d+$/.test(name) && saved?.label && (saved.deviceId === d.deviceId || !d.label)) name = niceLabel(saved.label, i);
+    if (/^Camera \d+$/.test(name) && vids.length === 1) name = 'This device\u2019s camera';
+    return { deviceId: d.deviceId, label: d.label, name, dead: isKnownDead(d, dead) };
+  });
 }
 
 const stop = (s) => s?.getTracks().forEach((t) => t.stop());

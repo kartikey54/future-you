@@ -20,7 +20,7 @@ It is a game about showing up. Future You levels up from the days you dance, not
 
 *Left: the test camera, a rendered stand-in performer (see "How we tested"). Right: Future You, copying it live. Bottom: the coach, the move and the match score.*
 
-![After the dance: level up to Spark You, light trails from the hands](docs/levelup.jpg)
+![After the dance: Future You levels up and lights up](docs/levelup.jpg)
 
 ## Try it in 30 seconds
 
@@ -39,7 +39,7 @@ Next time, if you allowed the camera, just open the page and step back. The danc
 - **A coach with original moves.** Eleven moves (March, Step Touch, Reach Up, Open Wide, Rainbow, Sky Punch, Knee Lift, Star Jack, Step Jack, Sway, Victory), written for this app as keyframes. Three routines: a one-minute taster, a 4-minute walking groove and a 3-minute dance.
 - **Music made on the spot.** Each routine has its own song, composed in your browser from a seed (drums, bass, chords and a hook) and locked to the moves. No recordings, no licences.
 - **A fair match score.** The score compares the angle of each limb with the coach's. Limbs that move in a move count more, and a body that stays still while the coach moves gets little credit. The app learns your reaction lag (up to three quarters of a second), so following a little behind is not punished. Feedback words are kind: Perfect, Great, Good, Keep going.
-- **Levels and streaks.** Ten levels, from Day One You to Month One You. Each one unlocks something you can see. A day counts after 45 seconds of dancing. With the camera on, that is automatic. With it off, the app asks if you danced along, and trusts you. Your streak and level are stored only in your browser.
+- **Levels and streaks.** Ten levels, from Spark to Full Shine, each named after what it adds. Your first day lands on Level 1; light trails arrive on day 2. A day counts after 45 seconds of dancing. With the camera on, that is automatic. With it off, the app asks if you danced along, and trusts you. Your streak and level are stored only in your browser.
 - **Habit helpers.** The results card shows your last 14 days as dots, and **Remind me daily** saves a calendar reminder (an .ics file made on your device).
 - **Hands-free.** The dance starts when you are in the picture (or raise a hand). Step out and the music loops quietly until you come back, then counts you back in.
 - **Picks a working camera.** Some laptops list a built-in camera that only sends black frames. Future You looks at a few tiny frames from each camera, skips one that shows nothing, says so ("Using EMEET SmartCam. FaceTime HD Camera showed no picture."), and remembers the one that works. Pick another camera any time from the chip on the camera picture or in Settings.
@@ -52,7 +52,7 @@ Next time, if you allowed the camera, just open the page and step back. The danc
 - **Seated mode:** arms and upper body only, and Future You sits on a stool.
 - **Low impact:** jumps and high knees are swapped for steps and marches.
 - **Captions** for every move and tip, plus **voice cues** (both can be turned off).
-- **Reduced motion:** no trails, sparkles or pulses. It follows your system setting until you change it in Settings.
+- **Motion (Less):** no trails, sparkles or pulses. It follows your system setting until you change it in Settings.
 - **Shy mode** blurs your camera picture, for when you do not want to look at yourself.
 - Keyboard: Space or K pauses, M mutes, C opens the camera picker, G shows or hides the fix hints, Esc closes a sheet, ? lists the keys. Sheets keep focus inside while open.
 - Screen readers hear every move name through a live region, even with captions off.

@@ -234,20 +234,21 @@ body[data-cam="on"] .setup-hud { left: var(--seam); right: 0; top: calc(var(--to
 body[data-screen="setup"] .setup-hud, body[data-screen="setup"] .cam-chip { display: flex; }
 
 
-/* count-in: one big number on the beat, the first move under it */
-.countin { position: absolute; inset: 0; z-index: 6; display: none; place-content: center; justify-items: center; gap: 18px; pointer-events: none;
-  background: radial-gradient(ellipse 55% 55% at 50% 50%, rgba(5, 5, 10, .72), rgba(5, 5, 10, .2)); }
-.countin .digit.word { font-size: clamp(56px, 7vw, 96px); letter-spacing: -0.03em; }
-.countin .digit { min-height: .9em; font-size: clamp(140px, 20vw, 260px); font-weight: 850; font-stretch: 112%; line-height: .9; letter-spacing: -0.04em; text-shadow: 0 0 50px rgba(79, 240, 255, .5); }
+/* count-in: lives in the title band at the top of the Future You pane, so Future You stays in full
+   view and previews the first move. The first move on the left, the count on the right. */
+.countin { position: absolute; z-index: 6; top: calc(var(--top) + 4px); left: calc(var(--edge) + 8px); right: 32px; height: calc(var(--hud) - 12px); display: none; align-items: center; justify-content: space-between; gap: 18px; pointer-events: none; }
+.countin .digit.word { font-size: clamp(40px, 4.4vw, 64px); letter-spacing: -0.03em; }
+.countin .digit { min-width: 1ch; text-align: right; font-size: clamp(84px, 8vw, 120px); font-weight: 850; font-stretch: 112%; line-height: .9; letter-spacing: -0.04em; text-shadow: 0 0 40px rgba(79, 240, 255, .5); }
 .countin .digit.tick { animation: digit .5s var(--spring-snappy); }
 @keyframes digit { 0% { transform: scale(1.25); opacity: 0; } 30% { opacity: 1; } 100% { transform: scale(1); } }
-.firstup { display: flex; align-items: center; gap: 14px; padding: 10px 24px 10px 10px; border-radius: 20px; background: rgba(12, 12, 20, .82); box-shadow: inset 0 0 0 1px var(--line-2); }
+.firstup { display: flex; align-items: center; gap: 14px; padding: 8px 22px 8px 8px; border-radius: 20px; background: rgba(12, 12, 20, .82); box-shadow: inset 0 0 0 1px var(--line-2); }
+.countin .firstup { order: -1; }
 .firstup img { width: 64px; height: 64px; }
 .firstup img:not([src]) { display: none; }
 .firstup .label { display: block; color: var(--signal); }
 .firstup strong { font-size: 28px; font-weight: 800; font-stretch: 106%; letter-spacing: -0.02em; line-height: 1.1; white-space: nowrap; }
-body[data-screen="countin"] .countin { display: grid; }
-body[data-cam="on"] .countin { left: var(--seam); padding-bottom: var(--strip); }
+body[data-screen="countin"] .countin { display: flex; }
+body[data-cam="on"] .countin { left: calc(var(--seam) + 32px); }
 
 /* play HUD: title, cue and sync live in a fixed band at the top of the Future You pane */
 .movehud { position: absolute; z-index: 3; top: calc(var(--top) + 4px); left: calc(var(--seam) + 32px); right: 32px; display: none; pointer-events: none; }
@@ -257,8 +258,8 @@ body[data-cam="off"] .movehud { left: calc(var(--edge) + 8px); }
 .move-name.gold { color: var(--gold); text-shadow: 0 0 30px rgba(255, 194, 74, .35); }
 @keyframes movein { from { opacity: 0; transform: translateY(10px); } }
 .move-cap { margin-top: 6px; color: var(--ink-2); font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sync { display: flex; align-items: center; gap: 10px; margin-top: 14px; width: min(400px, 100%); transition: opacity .4s ease; }
-.sync-track { max-width: 220px; }
+.sync { display: flex; align-items: center; gap: 12px; margin-top: 14px; width: min(420px, 100%); transition: opacity .4s ease; }
+.sync-track { max-width: 180px; }
 .sync.warm { opacity: .4; }
 .sync.watch { display: none; }
 .sync > span:first-child { font-size: var(--t-label); font-weight: 700; letter-spacing: var(--track); text-transform: uppercase; color: var(--ink-2); }
@@ -272,18 +273,17 @@ body.no-captions .move-cap, body.no-captions .caption { display: none; }
 body[data-cam="off"] .caption { left: 50%; }
 body[data-screen="play"] .caption.on { opacity: 1; }
 
-/* grade words: a pill right after the sync bar */
+/* grade: one word in its colour, inside the sync row. Stays until the next phrase, pulses on change. */
 .grades { display: none; }
 .grade-slot { display: inline-flex; min-width: 0; }
-.grade { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: var(--t-meta); font-weight: 800; font-stretch: 108%; letter-spacing: .01em; background: var(--pill); box-shadow: inset 0 0 0 1px var(--line-2); animation: grade 1.4s var(--spring-snappy) forwards; white-space: nowrap; }
-.grade svg { width: 14px; height: 14px; }
-.grade.perfect { color: var(--gold); box-shadow: inset 0 0 0 1px rgba(255, 194, 74, .4); }
-.grade.perfect svg { fill: var(--gold); stroke: none; }
-.grade.great { background: rgba(79, 240, 255, .25); }
+.grade { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-meta); font-weight: 800; font-stretch: 108%; letter-spacing: .01em; white-space: nowrap; color: var(--ink); text-shadow: 0 1px 10px rgba(0, 0, 0, .8); }
+.grade svg { width: 15px; height: 15px; stroke-width: 2.6; }
+.grade.perfect, .grade.gold { color: var(--gold); }
+.grade.great { color: var(--signal); }
 .grade.good { color: var(--ink); }
-@keyframes grade { 0% { transform: scale(1.3); opacity: 0; } 12% { opacity: 1; transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; } }
-body.reduced .grade { animation: gradefade .7s ease forwards; }
-@keyframes gradefade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+.grade.keep { color: var(--ink-2); font-weight: 650; }
+.grade.pop { animation: gradepop .5s var(--spring-snappy); }
+@keyframes gradepop { 0% { transform: scale(1.35); } 100% { transform: scale(1); } }
 
 .stage-chips { position: absolute; top: calc(var(--top) + 12px); left: 50%; transform: translateX(-50%); display: flex; gap: 8px; z-index: 6; pointer-events: none; }
 .chip { height: 36px; padding: 0 16px; border-radius: 999px; background: var(--stage); backdrop-filter: blur(12px); display: inline-flex; align-items: center; font-size: 14px; font-weight: 650; box-shadow: inset 0 0 0 1px var(--line); animation: rise .32s var(--spring-snappy); }
@@ -293,7 +293,7 @@ body.reduced .grade { animation: gradefade .7s ease forwards; }
 .strip { position: absolute; left: 0; right: 0; bottom: 0; height: var(--strip); display: none; z-index: 3; pointer-events: none;
   background: linear-gradient(to top, rgba(5, 5, 10, .96) 55%, rgba(5, 5, 10, 0)); }
 body[data-cam="on"] .strip { left: var(--seam); }
-.strip canvas { width: 100%; height: 100%; display: block; -webkit-mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent); mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent); }
+.strip canvas { width: 100%; height: 100%; display: block; }
 body[data-screen="countin"] .strip, body[data-screen="play"] .strip, body[data-screen="paused"] .strip, body[data-screen="away"] .strip { display: block; }
 
 .floor-label { position: absolute; z-index: 4; transform: translate(-50%, 0); font-size: var(--t-label); font-weight: 700; letter-spacing: var(--track); text-transform: uppercase; color: var(--gold); opacity: 0; transition: opacity .6s ease; pointer-events: none; white-space: nowrap; }
@@ -406,7 +406,7 @@ body[data-screen="paused"] #future, body[data-screen="away"] #future, body[data-
 
 /* results: half the screen. Headline, one stat row, one line, each move, then the actions pinned low */
 :root { --res-w: clamp(420px, 46vw, 680px); }
-.sheet.side.results { width: var(--res-w); display: flex; flex-direction: column; justify-content: space-between; gap: 24px; padding: calc(var(--top) + 24px) 48px 36px; }
+.sheet.side.results { width: var(--res-w); display: flex; flex-direction: column; justify-content: flex-start; gap: 32px; padding: calc(var(--top) + 24px) 48px 36px; }
 .results h2 { font-size: clamp(32px, 3.2vw, var(--t-title)); }
 .results .support { margin-top: 4px; font-size: 16px; }
 .results .support:empty { display: none; }
@@ -437,9 +437,9 @@ body[data-screen="paused"] #future, body[data-screen="away"] #future, body[data-
 .move-bars li.mid .mb b { background: rgba(79, 240, 255, .55); }
 .move-bars li.lo .mb b { background: var(--warm); }
 .move-bars li.pick .mn, .move-bars li.pick .mv { color: var(--warm); }
-.results .actions .btn { flex: 1 1 auto; white-space: nowrap; }
+.results .actions .btn { flex: 1 1 0; white-space: nowrap; min-height: 56px; height: 56px; }
 #btn-practice { gap: 8px; padding: 0 16px; }
-#btn-practice img { width: 30px; height: 30px; }
+#btn-practice img { width: 28px; height: 28px; }
 .res-links { margin-top: 6px; gap: 24px; }
 .res-links .textbtn { color: var(--ink-2); font-weight: 600; font-size: var(--t-meta); }
 
@@ -508,7 +508,7 @@ body[data-screen="setup"] #future, body[data-screen="countin"] #future, body[dat
   .setup-say { font-size: 22px; }
   .setup-arrow { width: 52px; height: 52px; }
   .setup-arrow svg { width: 30px; height: 30px; }
-  .countin .digit { font-size: 120px; }
+  .countin .digit { font-size: 64px; }
   .firstup img { width: 44px; height: 44px; }
   .firstup strong { font-size: 22px; }
   .home { padding: 56px 24px 12px 24px; justify-content: center; width: min(460px, 54vw); }
@@ -548,15 +548,18 @@ body[data-screen="setup"] #future, body[data-screen="countin"] #future, body[dat
   .raise-ic { width: 32px; height: 32px; }
   body[data-cam="on"] .setup-hud { left: 0; top: calc(50% + 16px); }
   body[data-cam="on"] .strip { left: 0; }
-  body[data-cam="on"] .countin { left: 0; top: 50%; }
+  .countin { left: var(--edge); right: var(--edge); }
+  body[data-cam="on"] .countin { left: var(--edge); top: calc(50% + 6px); }
   body[data-screen="results"] .floor-label { display: none; }
   .movehud { left: var(--edge) !important; right: var(--edge); top: calc(var(--top) + 4px); }
   body[data-cam="on"] .movehud { top: calc(50% + 10px); }
   .move-name { font-size: 28px; }
   .move-cap { font-size: 14px; margin-top: 2px; }
-  .sync { margin-top: 8px; width: 160px; }
+  .sync { margin-top: 8px; width: min(300px, 100%); }
+  .sync-track { max-width: 150px; }
   .caption { left: 50% !important; font-size: 15px; }
-  .countin .digit { font-size: 140px; }
+  .countin .digit { font-size: 64px; }
+  .countin .digit.word { font-size: 36px; }
   .firstup img { width: 48px; height: 48px; }
   .firstup strong { font-size: 22px; }
   /* phone home: content sits low, Future You fills the space above it (framed from the content's top) */
@@ -616,3 +619,11 @@ body[data-screen="setup"] #future, body[data-screen="countin"] #future, body[dat
 body.reduced *, body.reduced *::before, body.reduced *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 body.reduced .sheet, body.reduced .home { animation: fadein .2s ease !important; }
 body.reduced .move-name.breathe { font-stretch: 112%; }
+
+/* camera note: why a camera was skipped, said right on the camera chip */
+.cam-note { position: absolute; z-index: 5; left: 16px; bottom: 64px; max-width: min(340px, calc(100% - 32px)); padding: 10px 14px; border-radius: 12px; background: rgba(10, 10, 14, .9); box-shadow: inset 0 0 0 1px var(--line-2); font-size: 14px; font-weight: 600; line-height: 1.35; animation: rise .32s var(--spring-snappy); pointer-events: none; }
+body:not([data-screen="setup"]) .cam-note { display: none; }
+body:has(.cam-pop:not([hidden])) .cam-note { display: none; }
+@media (max-width: 600px) and (orientation: portrait) { .cam-note { left: 12px; bottom: 56px; font-size: 13px; } }
+/* returning home after today's dance */
+.bt-sub { display: block; margin-top: 10px; font-size: clamp(17px, .4em, 26px); font-weight: 650; letter-spacing: -0.01em; color: var(--ink-2); }

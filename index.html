@@ -85,6 +85,7 @@
         <span id="cam-name">Camera</span>
         <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
       </button>
+      <p class="cam-note" id="cam-note" role="status" hidden></p>
       <div class="cam-pop" id="cam-pop" role="listbox" aria-label="Cameras" tabindex="-1" hidden></div>
 
       <div class="cam-dim" aria-hidden="true"></div>
@@ -100,7 +101,7 @@
         <span id="found-n">0 of 5 found</span>
       </div>
       <small class="setup-sub" id="status-sub"></small>
-      <button class="textbtn quiet-link" id="start-anyway">Start anyway</button>
+      <button class="textbtn quiet-link" id="start-anyway" hidden>Start anyway</button>
     </div>
 
     <div class="countin" id="countin" aria-hidden="true">
@@ -218,7 +219,7 @@
       </div>
       <div class="stats" id="hero">
         <div class="stat main"><span class="label" id="hero-word">Sync</span><strong id="hero-num"></strong></div>
-        <div class="stat" id="stat-tricky"><span class="label">Trickiest</span><b id="stat-tricky-v"></b></div>
+        <div class="stat" id="stat-2"><span class="label" id="stat-2-l">Best move</span><b id="stat-2-v"></b></div>
         <div class="stat" id="stat-time"><span class="label">Danced</span><b id="stat-time-v"></b></div>
       </div>
       <p class="hero-note" id="hero-note"></p>
@@ -304,9 +305,9 @@
     <div class="group">
       <h3>Screen</h3>
       <label class="row"><span>Captions</span><input type="checkbox" class="switch" id="s-captions" /></label>
-      <div class="row"><span id="rm-label">Reduced motion</span>
+      <div class="row"><span id="rm-label">Motion</span>
         <div class="seg small" id="s-reduced" role="radiogroup" aria-labelledby="rm-label">
-          <button role="radio" data-rm="system">Match system</button><button role="radio" data-rm="on">On</button><button role="radio" data-rm="off">Off</button><i class="thumb" aria-hidden="true"></i>
+          <button role="radio" data-rm="system">System</button><button role="radio" data-rm="on">Less</button><button role="radio" data-rm="off">Full</button><i class="thumb" aria-hidden="true"></i>
         </div>
       </div>
       <label class="row"><span>Shy mode</span><input type="checkbox" class="switch" id="s-shy" /></label>

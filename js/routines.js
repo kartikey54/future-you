@@ -7,9 +7,12 @@
 //        inw = forearm folds across the body (0..1), so the hands meet in front (clap, hug)
 //   leg: out = hip angle out to the side, lift = knee lift toward the viewer (0..90), kn = knee bend
 //   lean = torso lean (+ toward screen right), shift = hips shift in metres (+ right), bob = vertical (m)
+// key: the beat that shows the move best. The move picture, Future You's teaching beat and the cue
+// all agree on it (Step Touch: the clap, not the arms-out step).
 
 export const MOVES = {
   march: {
+    key: 0,
     name: 'March',
     cue: 'Lift your knees, swing your arms',
     beats: 2,
@@ -22,6 +25,7 @@ export const MOVES = {
     ],
   },
   stepTouch: {
+    key: 1,
     name: 'Step Touch',
     cue: 'Step side to side, then clap',
     beats: 4,
@@ -34,6 +38,7 @@ export const MOVES = {
     ],
   },
   reachUp: {
+    key: 0,
     name: 'Reach Up',
     cue: 'Reach one hand to the sky',
     beats: 4,
@@ -46,6 +51,7 @@ export const MOVES = {
     ],
   },
   openClose: {
+    key: 0,
     name: 'Open Wide',
     cue: 'Arms wide, then hug in',
     beats: 4,
@@ -56,6 +62,7 @@ export const MOVES = {
     ],
   },
   sideBend: {
+    key: 0,
     name: 'Rainbow',
     cue: 'Sweep one arm over your head',
     beats: 8,
@@ -68,6 +75,7 @@ export const MOVES = {
     ],
   },
   skyPunch: {
+    key: 0,
     name: 'Sky Punch',
     cue: 'Punch up on the diagonal',
     beats: 2,
@@ -79,6 +87,7 @@ export const MOVES = {
     low: 'reachUp',
   },
   kneeLift: {
+    key: 1,
     name: 'Knee Lift',
     cue: 'Knee up, elbows meet it',
     beats: 4,
@@ -92,6 +101,7 @@ export const MOVES = {
     low: 'march',
   },
   starJack: {
+    key: 0,
     name: 'Star Jack',
     cue: 'Jump out wide, then in',
     beats: 2,
@@ -103,6 +113,7 @@ export const MOVES = {
     low: 'stepJack',
   },
   stepJack: {
+    key: 0,
     name: 'Step Jack',
     cue: 'Step out wide, arms up',
     beats: 4,
@@ -115,6 +126,7 @@ export const MOVES = {
     ],
   },
   sway: {
+    key: 0,
     name: 'Sway',
     cue: 'Sway your hips, hands float',
     beats: 4,
@@ -125,6 +137,7 @@ export const MOVES = {
     ],
   },
   victory: {
+    key: 0,
     name: 'Victory',
     cue: 'Arms up in a V',
     beats: 8,
@@ -250,9 +263,8 @@ export function coachSpecAt(tl, seconds, opts = {}) {
   const at = timelineAt(tl, seconds);
   let spec;
   if (at.phase === 'countin') {
-    spec = movePose(MOVES.sway, (at.beat + tl.countIn) * 0.5);
-    // ease into the first move during the last beat of the count-in
-    if (at.beat > -1) spec = blendSpec(spec, movePose(tl.segs[0].move, 0), ease(at.beat + 1));
+    // Future You previews the first move through the count-in, landing on its first beat at "go"
+    spec = movePose(tl.segs[0].move, at.beat);
   }
   else if (at.phase === 'done') spec = movePose(MOVES.victory, 0);
   else {

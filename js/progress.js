@@ -1,17 +1,19 @@
 // Progress lives only in this browser (localStorage). Future You levels up because you show up,
 // not because you score high: days you dance count the most.
 
+// Each level is named after what it adds to Future You. Level 1 is where you start and where your
+// first day lands; every level after it changes how Future You looks.
 export const LEVELS = [
-  { level: 1, days: 0, title: 'Day One You', unlock: 'Sparks on the beat' },
-  { level: 2, days: 1, title: 'Spark You', unlock: 'Light trails from your hands' },
-  { level: 3, days: 2, title: 'Rhythm You', unlock: 'Glowing sneakers' },
-  { level: 4, days: 3, title: 'Steady You', unlock: 'A warm aura' },
-  { level: 5, days: 5, title: 'Week One You', unlock: 'Trails from your feet' },
-  { level: 6, days: 7, title: 'Bright You', unlock: 'Floor lights up on the beat' },
-  { level: 7, days: 10, title: 'Strong You', unlock: 'Halo of light' },
-  { level: 8, days: 14, title: 'Week Two You', unlock: 'Star-dust on every beat' },
-  { level: 9, days: 21, title: 'Radiant You', unlock: 'Golden glow' },
-  { level: 10, days: 30, title: 'Month One You', unlock: 'Full shine' },
+  { level: 1, days: 0, title: 'Spark', unlock: 'Sparks on the beat' },
+  { level: 2, days: 2, title: 'Light Trails', unlock: 'Light trails from your hands' },
+  { level: 3, days: 3, title: 'Bright Edge', unlock: 'A brighter outline' },
+  { level: 4, days: 4, title: 'Aura', unlock: 'A warm aura' },
+  { level: 5, days: 6, title: 'Footlights', unlock: 'Trails from your feet' },
+  { level: 6, days: 8, title: 'Glow Floor', unlock: 'Floor glows on the beat' },
+  { level: 7, days: 11, title: 'Halo', unlock: 'A halo of light' },
+  { level: 8, days: 15, title: 'Stardust', unlock: 'Sparks on every beat' },
+  { level: 9, days: 21, title: 'Gold', unlock: 'Golden glow' },
+  { level: 10, days: 30, title: 'Full Shine', unlock: 'Everything, fully lit' },
 ];
 
 export const KEY = 'futureyou.v1';

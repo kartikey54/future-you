@@ -154,13 +154,15 @@ test('progress: levels come from days, streaks count back from today', () => {
   let s = progress.emptyState();
   const day = (n) => new Date(2027, 0, n, 18);
   let r = progress.recordSession(s, { date: day(1), minutes: 1, score: 50 });
-  assert.equal(r.leveledUp, true);
-  assert.equal(r.after.level, 2);
+  assert.equal(r.leveledUp, false, 'the first day lands on level 1');
+  assert.equal(r.after.level, 1);
   r = progress.recordSession(r.state, { date: day(1), minutes: 3, score: 70 });
   assert.equal(r.leveledUp, false, 'same day does not level twice');
   r = progress.recordSession(r.state, { date: day(2), minutes: 0.2 });
   assert.equal(r.counted, false, 'a few seconds does not count as a day');
   r = progress.recordSession(r.state, { date: day(2), minutes: 2 });
+  assert.equal(r.leveledUp, true, 'the second day unlocks level 2');
+  assert.equal(r.after.level, 2);
   r = progress.recordSession(r.state, { date: day(3), minutes: 2 });
   assert.equal(progress.streak(r.state.days, day(3)), 3);
   assert.equal(progress.streak(r.state.days, day(4)), 3, 'streak survives until the day is over');
