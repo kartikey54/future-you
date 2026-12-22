@@ -189,15 +189,14 @@ function applySettings() {
   $('s-volume').value = settings.volume; $('p-volume').value = settings.volume;
   $('s-voice').checked = settings.voice; $('p-voice').setAttribute('aria-pressed', String(settings.voice));
   $('s-captions').checked = settings.captions; $('p-captions').setAttribute('aria-pressed', String(settings.captions));
-  $('s-shy').checked = settings.shy; $('mini-shy').setAttribute('aria-pressed', String(settings.shy));
-  $('mini-seated').setAttribute('aria-pressed', String(S.seated));
+  $('s-shy').checked = settings.shy;
   $('s-guide').checked = settings.guide;
+  $('comfort-now').textContent = { standing: 'Standing moves', low: 'Low impact moves', seated: 'Seated moves' }[settings.comfort] || 'Standing moves';
   $('s-launch').checked = settings.openOnLaunch;
   $('s-fixed').checked = settings.fixedPace;
   setSeg($('s-reduced'), settings.reducedChoice == null ? 'system' : settings.reducedChoice ? 'on' : 'off', 'rm');
   setSeg($('comfort'), settings.comfort, 'comfort');
   setSeg($('build'), settings.build, 'build');
-  $('guide').classList.toggle('seated', S.seated);
   document.querySelectorAll('#tiles .tile').forEach((t) => { const on = t.dataset.id === settings.routine; t.setAttribute('aria-checked', String(on)); t.tabIndex = on ? 0 : -1; });
   store.set('fy.settings', settings);
   updateLevelChip();
@@ -221,24 +220,31 @@ function frameStage() {
   const phone = isPhone();
   const sc = flow.screen;
   let f;
-  if (sc === 'home') f = phone ? { x: 0.5, y: 0.24, h: 0.4 } : { x: 0.7, y: 0.52, h: 0.78 };
+  if (sc === 'home') f = phone ? { x: 0.5, y: 0.235, h: 0.34 } : { x: 0.66, y: 0.53, h: 0.74 };
   else if (sc === 'results' || sc === 'progress') {
     const sheetW = Math.min(420, innerWidth);
-    f = phone ? { x: 0.5, y: 0.25, h: 0.42 } : { x: (innerWidth - sheetW) / 2 / innerWidth, y: 0.52, h: 0.74 };
+    if (phone) {
+      // fit Future You between the top bar (or the level up title) and the sheet
+      const box = $(sc);
+      const r = !box.hidden ? box.getBoundingClientRect() : null;
+      const bottom = r && r.top > innerHeight * 0.3 ? r.top - 8 : innerHeight * 0.58;
+      const a0 = 56 + ($('levelup').classList.contains('on') ? 130 : 8);
+      f = { x: 0.5, y: (a0 + bottom) / 2 / innerHeight, h: Math.max(0.16, ((bottom - a0) / innerHeight) * 0.92) };
+    } else f = { x: (innerWidth - sheetW) / 2 / innerWidth, y: 0.6, h: 0.6 };
   } else {
-    // keep the dancer between the top bar (and move name) and the move strip
+    // keep the dancer under the move title band and above the move strip
     const r = $('future').getBoundingClientRect();
     const css = getComputedStyle(document.documentElement);
     const top = parseFloat(css.getPropertyValue('--top')) || 64;
+    const hud = parseFloat(css.getPropertyValue('--hud')) || 136;
     const stripH = sc === 'setup' ? 0 : parseFloat(css.getPropertyValue('--strip')) || 132;
-    let a0 = Math.max(r.top + 8, top + 8);
-    if (phone && !app.camera && sc !== 'setup') a0 = Math.max(a0, top + 150); // move name sits above the dancer
-    if (innerHeight < 560 && !phone && sc !== 'setup') a0 = Math.max(a0, top + 96); // short landscape screens
+    const base = Math.max(r.top, top);
+    const setupHud = phone && app.camera ? 150 : 16; // phone setup: the instruction sits on this half
+    const a0 = base + (sc === 'setup' ? setupHud : r.top >= top ? hud - 8 : hud);
     const a1 = innerHeight - stripH - 10;
     const y = ((a0 + a1) / 2 - r.top) / Math.max(1, r.height);
-    const h = Math.max(0.2, ((a1 - a0) / Math.max(1, r.height)) * 0.94);
-    const x = sc === 'setup' ? (phone ? 0.5 : 0.55) : app.camera ? (phone ? 0.72 : 0.62) : (phone ? 0.5 : 0.62);
-    f = { x, y, h };
+    const h = Math.max(0.2, ((a1 - a0) / Math.max(1, r.height)) * 0.96);
+    f = { x: 0.5, y, h };
   }
   view.setFocus(f);
 }
@@ -260,34 +266,35 @@ function onScreen(to, from) {
   if (to === 'progress') renderProgress();
   if (to === 'setup') enterSetup();
   if (['home', 'progress', 'results'].includes(to)) $('btn-pause').setAttribute('aria-label', 'Pause');
-  view.setGhost(to === 'home' ? 'future' : (['setup', 'countin', 'play', 'paused', 'away'].includes(to) && !app.watch && settings.guide) ? 'coach' : 'off');
-  $('floor-label').classList.toggle('on', to === 'home');
+  view.setGhost('off'); // exactly one body to follow: Future You
+  if (to !== 'results') { $('floor-label').classList.remove('on'); $('floor-label').style.opacity = ''; app.todayLabel = false; }
   frameStage();
 }
 
 // ---------------- home ----------------
 const TILE = {
-  taster: { small: 'Taster', bars: 1, word: 'Easy' },
-  sunrise: { small: 'Walk it out', bars: 1, word: 'Easy' },
-  neon: { small: 'Dance', bars: 3, word: 'High' },
+  taster: { name: 'Taster', word: 'Easy' },
+  sunrise: { name: 'Sunrise Walk', word: 'Easy, steady' },
+  neon: { name: 'Neon Groove', word: 'Higher energy' },
 };
 function buildTiles() {
   const box = $('tiles');
-  for (const r of ROUTINES) {
-    const secs = routineSeconds(r);
-    const t = TILE[r.id] || { small: r.name, bars: 2, word: 'Medium' };
+  const order = [...ROUTINES].sort((a, b) => routineSeconds(a) - routineSeconds(b));
+  for (const r of order) {
+    const mins = Math.max(1, Math.round(routineSeconds(r) / 60));
+    const t = TILE[r.id] || { name: r.name, word: '' };
     const b = document.createElement('button');
     b.className = 'tile'; b.setAttribute('role', 'radio'); b.dataset.id = r.id;
-    b.setAttribute('aria-label', `${r.name}, ${Math.max(1, Math.round(secs / 60))} minutes, ${t.word}`);
-    b.innerHTML = `<span class="big">${Math.max(1, Math.round(secs / 60))} min</span><span class="small">${t.small}</span><span class="bars">${[1, 2, 3].map((i) => `<i class="${i <= t.bars ? 'on' : ''}"></i>`).join('')}</span><span class="name">${r.name}</span>`;
+    b.setAttribute('aria-label', `${t.name}, ${mins} minute${mins === 1 ? '' : 's'}, ${t.word}`);
+    b.innerHTML = `<span class="big">${mins} min</span><span class="name">${t.name}</span><span class="word">${t.word}</span>`;
     b.addEventListener('click', () => pickRoutine(r.id, true));
     box.appendChild(b);
   }
   box.addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
     e.preventDefault();
-    const i = ROUTINES.findIndex((r) => r.id === settings.routine);
-    const n = ROUTINES[(i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + ROUTINES.length) % ROUTINES.length];
+    const i = order.findIndex((r) => r.id === settings.routine);
+    const n = order[(i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + order.length) % order.length];
     pickRoutine(n.id, true);
     box.querySelector(`[data-id="${n.id}"]`).focus();
   });
@@ -323,15 +330,30 @@ function enterHome() {
     const r = ROUTINES.find((x) => x.id === (last?.routine || settings.routine)) || ROUTINES[0];
     if (last?.comfort) settings.comfort = last.comfort;
     settings.routine = r.id;
-    const L = levelNow();
     const today = prog.days.includes(progress.dayKey(new Date()));
     $('back-title').textContent = today ? "Today's done. Go again?" : 'Welcome back.';
-    $('back-sub').textContent = `Day ${Math.max(1, prog.days.length)} · ${L.title}`;
-    $('btn-continue').textContent = `Continue · ${r.name}`;
+    renderLevelCard();
+    $('btn-continue').textContent = `Continue: ${(TILE[r.id] || r).name}`;
     $('back-hint').textContent = suggestion(r.id);
     applySettings();
     maybeZeroClick();
   }
+}
+
+const shortTitle = (t) => t.replace(/ You$/, '');
+function levelLine() {
+  const days = prog.days.length, L = levelNow(), nx = progress.nextLevel(days);
+  const share = nx ? (days - L.days) / (nx.days - L.days) : 1;
+  const next = nx ? `Dance ${nx.days - days} more day${nx.days - days === 1 ? '' : 's'} to unlock ${shortTitle(nx.title)}` : 'Fully lit. Keep it going.';
+  return { L, nx, share, next, days };
+}
+function renderLevelCard() {
+  const { L, share, next } = levelLine();
+  const st = progress.streak(prog.days);
+  $('back-lvl').textContent = `Level ${L.level} · ${shortTitle(L.title)}`;
+  $('back-streak').textContent = st > 1 ? `${st} day streak` : `${prog.days.length} day${prog.days.length === 1 ? '' : 's'} danced`;
+  $('back-sub').textContent = next;
+  requestAnimationFrame(() => ($('back-bar').style.width = `${Math.max(4, Math.round(share * 100))}%`));
 }
 
 function suggestion(id) {
@@ -400,7 +422,7 @@ function stopCamera() {
   frameStage();
 }
 
-async function ensureTracker() {
+async function ensureTracker({ silent = false } = {}) {
   if (app.tracker || app.trackerLoading) return app.trackerLoading;
   app.trackerLoading = (async () => {
     const { PoseTracker } = await import('./pose.js');
@@ -413,13 +435,13 @@ async function ensureTracker() {
   try { await app.trackerLoading; } catch (e) {
     console.error('pose tracker failed', e);
     app.trackerLoading = null;
-    showCamError({ name: 'TrackingError' });
+    if (!silent || flow.is('setup')) showCamError({ name: 'TrackingError' });
   }
   return app.trackerLoading;
 }
 
 function onCameraDead() {
-  if (flow.is('play', 'countin')) {
+  if (flow.is('play', 'countin', 'away')) {
     music.pause();
     flow.go('camlost');
     renderPause();
@@ -584,8 +606,6 @@ function enterSetup() {
   app.setupAt = performance.now();
   app.watch = false;
   app.presenceState.reset();
-  $('start-anyway').hidden = true;
-  $('guide').classList.remove('done');
   view.setLevel(levelNow().level);
   if (app.pendingSkipToast) { toast(app.pendingSkipToast, 4500); app.pendingSkipToast = null; }
   cam.listCameras().then((l) => { app.knownCams = new Set(l.map((d) => d.deviceId)); });
@@ -599,26 +619,39 @@ function setStatus(text, bad = false) {
   announce(text);
 }
 let lightAt = 0, light = null;
+const MARKS = ['head', 'lhand', 'rhand', 'hips', 'feet'];
+const DIR_OF = { left: 'left', right: 'right', back: 'back', closer: 'closer' };
+const DIR_PATH = {
+  left: 'M5 12h14M13 6l6 6-6 6', right: 'M5 12h14M13 6l6 6-6 6',
+  back: 'M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6', closer: 'M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6',
+};
 function setupTick(now) {
   const P = app.presenceState;
   const loading = !app.tracker || !app.camera;
   if (app.camera && now - lightAt > 500) { lightAt = now; light = cam.lightCheck($('video'), P.box ? { x0: 1 - P.box.x1, x1: 1 - P.box.x0, y0: P.box.y0, y1: P.box.y1 } : null); }
   if (loading) P.update(null, now, { seated: S.seated, loading: true });
   const st = P.status;
-  // markers
-  for (const k of ['head', 'lhand', 'rhand', 'hips', 'feet']) $(`m-${k}`).classList.toggle('on', !!P.markers[k]?.on && !loading);
-  $('guide').classList.toggle('dim', loading);
   const req = P.requiredMarkers(S.seated);
-  $('guide').classList.toggle('done', req.every((k) => P.markers[k]?.on));
+  let found = 0;
+  for (const k of MARKS) {
+    const on = !!P.markers[k]?.on && !loading;
+    $(`m-${k}`).classList.toggle('on', on);
+    if (on && req.includes(k)) found++;
+  }
+  $('found-n').textContent = loading ? (app.camera ? 'Loading tracking' : 'Waking camera') : `${found} of ${req.length} found`;
+  const hud = $('setup-hud');
+  const dir = !loading && !app.camDead ? DIR_OF[st] : null;
+  if (hud.dataset.dir !== (dir || '')) {
+    if (dir) { hud.dataset.dir = dir; hud.querySelector('.setup-arrow path').setAttribute('d', DIR_PATH[dir]); } else delete hud.dataset.dir;
+  }
   if (app.camDead) setStatus(STATUS_TEXT_DEAD, true);
   else if (!app.camera && app.camMsg) setStatus(app.camMsg, true);
   else {
-    const sub = st === 'loading' && now - app.setupAt > 6000 && !app.tracker ? 'First time only' : '';
-    setStatus(STATUS_TEXT[st] || STATUS_TEXT.loading, st === 'dark' || st === 'backlit');
-    $('status-sub').textContent = sub;
+    const waitLong = loading && now - app.setupAt > 6000;
+    setStatus(loading ? 'Getting ready' : (STATUS_TEXT[st] || STATUS_TEXT.loading), st === 'dark' || st === 'backlit');
+    $('status-sub').textContent = waitLong ? 'First visit takes a few seconds' : '';
   }
-  $('ready-arc').style.strokeDashoffset = String(100 - P.ready * 100);
-  if (now - app.setupAt > 8000 && $('start-anyway').hidden) $('start-anyway').hidden = false;
+  $('ready-arc').style.strokeDashoffset = String(100 - (loading ? 0 : P.ready) * 100);
   // never start while the camera picker or a sheet is open
   if (!loading && !app.camDead && !openSheet && $('cam-pop').hidden && (P.ready >= 1 || P.raised)) beginDance();
 }
@@ -647,21 +680,26 @@ async function beginDance(routine = null) {
     music.duck(1, 0.05);
     app.previewing = null;
     $('pi-dance').textContent = r.name;
-    $('firstup').textContent = `First up · ${app.timeline.segs[0].move.name}`;
+    setFirstUp('First up', app.timeline.segs[0]);
     $('digit').textContent = '';
     $('move-name').textContent = ''; $('move-cap').textContent = '';
     $('sync').classList.add('warm');
-    $('seam').classList.toggle('watch', app.watch);
+    $('sync').classList.toggle('watch', app.watch || !app.camera);
+    document.documentElement.style.setProperty('--sync', '0%');
     const best = store.get('fy.bestByDance', {})[r.id]?.bestSync;
     $('sync-best').hidden = !best || app.watch;
-    if (best) $('sync-best').style.bottom = `${best}%`;
-    if (best && isPhone()) $('sync-best').style.left = `${best}%`;
+    if (best) $('sync-best').style.left = `${best}%`;
     view.setLevel(levelNow().level);
-    view.setGhostOpacity(app.practice ? 0.3 : 0.18);
     flow.go('countin');
     announce(`First up, ${app.timeline.segs[0].move.name}`, true);
-    if (isPhone() && app.camera && tip('sideways')) toast('Tip: turn sideways for more room');
   } finally { app.starting = false; }
+}
+
+function setFirstUp(label, seg) {
+  $('firstup-label').textContent = label;
+  $('firstup').textContent = seg ? seg.move.name : '';
+  if (seg) $('firstup-img').src = pictoURL(seg.moveId, { size: 64, seated: S.seated, color: seg.gold ? '#FFC24A' : '#F6F5FA' });
+  else $('firstup-img').removeAttribute('src');
 }
 
 function stopTimers() { clearTimeout(app.revealTimer); clearTimeout(app.idleTimer); (app.revealTimers || []).forEach(clearTimeout); app.revealTimers = []; }
@@ -682,7 +720,8 @@ function countinTick(t) {
     app.countLeft = left;
     const shown = left >= 1 && left <= app.countDigits ? String(left) : '';
     const d = $('digit');
-    d.textContent = shown;
+    d.textContent = shown || (left > app.countDigits ? 'Ready' : '');
+    d.classList.toggle('word', !shown);
     if (shown) {
       d.classList.remove('tick'); void d.offsetWidth; if (!S.reduced) d.classList.add('tick');
       const words = ['', 'One', 'Two', 'Three', 'Four'];
@@ -705,20 +744,11 @@ function setMove(seg, next) {
   name.textContent = seg.move.name;
   name.classList.toggle('gold', !!seg.gold);
   name.classList.remove('in'); void name.offsetWidth; if (!S.reduced) name.classList.add('in');
-  fitMoveName();
   $('move-cap').textContent = app.armsOnly ? 'Arms only, for now' : seg.move.cue;
   view.setGold(!!seg.gold);
   view.dolly();
   announce(seg.move.name, true);
 }
-function fitMoveName() {
-  const el = $('move-name');
-  el.style.fontSize = '';
-  const max = el.parentElement.clientWidth;
-  let size = parseFloat(getComputedStyle(el).fontSize);
-  while (el.scrollWidth > max && size > 48) { size -= 4; el.style.fontSize = `${size}px`; }
-}
-
 const GRADE = [
   { min: 0.85, word: 'Perfect', tone: 'perfect', icon: '<svg viewBox="0 0 24 24"><path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z"/></svg>' },
   { min: 0.7, word: 'Great', tone: 'great', icon: '<svg viewBox="0 0 24 24"><path d="M6 17l6-6 6 6M6 11l6-6 6 6"/></svg>' },
@@ -757,14 +787,8 @@ function playTick(t, now) {
   if (beatAbs !== app.lastBeat && at.phase === 'move') {
     app.lastBeat = beatAbs;
     view.beat(beatAbs % 4 === 0 ? 1 : 0.6);
-    const inSeg = Math.floor(at.beatInSeg), segLen = at.seg.end - at.seg.start;
+    const inSeg = Math.floor(at.beatInSeg);
     const n = inSeg % 8;
-    const warnFrom = segLen - inSeg <= 2;
-    document.querySelectorAll('#ticks i').forEach((el, i) => {
-      el.className = i < n ? 'done' : i === n ? (warnFrom ? 'warn' : 'cur') : (warnFrom && i <= n + (segLen - inSeg - 1) ? 'warn' : '');
-    });
-    $('tick-n').textContent = String(n + 1);
-    if (!S.reduced) { const mn = $('move-name'); mn.classList.add('breathe'); setTimeout(() => mn.classList.remove('breathe'), 180); }
     // voice: next move one beat before, halfway, last one
     const totalBeats = tl.totalBeats;
     if (at.next && Math.ceil(at.beatsLeft) === 1 && app.said.next !== at.segIndex) { app.said.next = at.segIndex; say(`Next, ${at.next.move.name}`); }
@@ -817,8 +841,6 @@ function updateSync() {
   $('sync').classList.toggle('warm', warm);
   if (warm) return;
   const v = rollingSync();
-  const fill = $('sync-fill');
-  fill.style.height = `${v}%`;
   document.documentElement.style.setProperty('--sync', `${v}%`);
   const now = performance.now();
   if (now - syncAriaAt > 2000) { syncAriaAt = now; $('sync').setAttribute('aria-valuenow', String(v)); }
@@ -879,9 +901,21 @@ function lostBeatCheck(t, spb) {
   }
 }
 
-// off-target limbs glow on the camera picture
+// On the camera picture: your own thin outline, limbs that need adjusting in warm orange,
+// and in setup a dot on each body part that has been found. Same mirror and cover crop as the video.
 const LIMBS = [['lUpper', MP.lSh, MP.lEl], ['lFore', MP.lEl, MP.lWr], ['rUpper', MP.rSh, MP.rEl], ['rFore', MP.rEl, MP.rWr], ['lThigh', MP.lHip, MP.lKn], ['lShin', MP.lKn, MP.lAn], ['rThigh', MP.rHip, MP.rKn], ['rShin', MP.rKn, MP.rAn]];
+const BONES = [[MP.lSh, MP.rSh], [MP.lSh, MP.lHip], [MP.rSh, MP.rHip], [MP.lHip, MP.rHip], ...LIMBS.map((l) => [l[1], l[2]])];
+const MARK_LM = { head: [0], lhand: [MP.lWr], rhand: [MP.rWr], hips: [MP.lHip, MP.rHip], feet: [MP.lAn, MP.rAn] };
+const WARM = '#FF9A4D';
 const limbGlow = {};
+/** Maps a normalised video landmark to overlay pixels, matching object-fit: cover and the mirrored video. */
+function videoMapper(c, video) {
+  const w = c.width, h = c.height;
+  const vw = video.videoWidth || 4, vh = video.videoHeight || 3;
+  const s = Math.max(w / vw, h / vh);
+  const dw = vw * s, dh = vh * s, ox = (w - dw) / 2, oy = (h - dh) / 2;
+  return (p) => [w - (ox + p.x * dw), oy + p.y * dh, p.visibility ?? 1];
+}
 function drawOverlay(at, t) {
   const c = $('overlay'), video = $('video');
   const w = c.clientWidth, h = c.clientHeight;
@@ -889,19 +923,42 @@ function drawOverlay(at, t) {
   const g = c.getContext('2d');
   g.clearRect(0, 0, w, h);
   const res = app.lastRes;
-  if (!app.camera || !res) return;
-  const vw = video.videoWidth || 4, vh = video.videoHeight || 3;
-  const s = Math.max(w / vw, h / vh);
-  const dw = vw * s, dh = vh * s, ox = (w - dw) / 2, oy = (h - dh) / 2;
-  const P = (i) => [w - (ox + res.image[i].x * dw), oy + res.image[i].y * dh, res.image[i].visibility ?? 1];
-  const smooth = (x) => Math.max(0, Math.min(1, (x - 0.3) / 0.4)) ** 2 * (3 - 2 * Math.max(0, Math.min(1, (x - 0.3) / 0.4)));
-  if (DEBUG) {
-    g.fillStyle = '#fff';
-    for (const i of [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) { const p = P(i); if (p[2] > 0.5) { g.beginPath(); g.arc(p[0], p[1], 4, 0, 7); g.fill(); } }
+  if (!app.camera || !res || performance.now() - app.lastSeen > 500) return;
+  const M = videoMapper(c, video);
+  const P = (i) => M(res.image[i]);
+  const smooth = (x) => { const k = Math.max(0, Math.min(1, (x - 0.3) / 0.4)); return k * k * (3 - 2 * k); };
+  const sc = flow.screen;
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  // your outline, thin and quiet
+  if (settings.guide || sc === 'setup') {
+    g.lineWidth = 2; g.strokeStyle = 'rgba(246,245,250,0.55)';
+    for (const [a, b] of BONES) {
+      if (S.seated && sc !== 'setup' && (a >= 25 || b >= 25)) continue;
+      const p = P(a), q = P(b);
+      const vis = smooth(Math.min(p[2], q[2]));
+      if (vis < 0.05) continue;
+      g.globalAlpha = vis;
+      g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+  if (sc === 'setup') {
+    for (const k of MARKS) {
+      const on = !!app.presenceState.markers[k]?.on;
+      for (const i of MARK_LM[k]) {
+        const p = P(i);
+        if (p[2] < 0.4) continue;
+        g.beginPath(); g.arc(p[0], p[1], on ? 9 : 7, 0, Math.PI * 2);
+        g.fillStyle = on ? '#4FF0FF' : 'rgba(5,5,10,0.6)'; g.fill();
+        g.lineWidth = 2; g.strokeStyle = on ? '#4FF0FF' : 'rgba(255,255,255,0.8)'; g.stroke();
+        if (on) { g.beginPath(); g.arc(p[0], p[1], 15, 0, Math.PI * 2); g.strokeStyle = 'rgba(79,240,255,0.35)'; g.stroke(); }
+      }
+    }
+    return;
   }
   if (!at || at.phase !== 'move' || app.watch || !app.userDirs) return;
   const coach = dirsFromSpec(coachSpecAt(app.timeline, t - app.matcher.lag, { seated: S.seated }));
-  g.lineCap = 'round'; g.lineWidth = 6; g.strokeStyle = '#4FF0FF'; g.shadowColor = '#4FF0FF'; g.shadowBlur = 14;
+  g.lineWidth = 7; g.strokeStyle = WARM; g.shadowColor = WARM; g.shadowBlur = 12;
   for (const [k, a, b] of LIMBS) {
     if (S.seated && /Thigh|Shin/.test(k)) continue;
     const off = Math.acos(Math.max(-1, Math.min(1, v.dot(app.userDirs[k], coach[k])))) > (35 * Math.PI) / 180;
@@ -971,7 +1028,7 @@ function resumeFromPause({ fromMove = false } = {}) {
   app.countEnd = target; app.countDigits = digits; app.countLeft = null;
   app.scoreFrom = target;
   app.lastBeat = -99;
-  $('firstup').textContent = at.seg ? at.seg.move.name : '';
+  setFirstUp('Back to', at.seg || null);
   flow.go('countin');
   announce('Welcome back.', true);
 }
@@ -1028,12 +1085,14 @@ function updateBest(id, score) {
   store.set('fy.bestByDance', all);
 }
 
-function outcome(L) {
+function outcome(L, rec) {
+  const more = Math.max(1, Math.ceil(45 - L.secs));
   if (L.practice) return { head: 'Nice practice.', sub: '', ask: false };
-  if (L.watch) return L.secs >= 45 ? { head: 'Did you dance along?', sub: '', ask: true } : { head: 'Short one.', sub: '45 seconds counts as a day.', ask: false };
-  if (L.secs < 45) return { head: 'Short one.', sub: '45 seconds counts as a day.', ask: false };
+  if (L.watch) return L.secs >= 45 ? { head: 'Did you dance along?', sub: '', ask: true } : { head: 'Nice start.', sub: `${more} s more counts today.`, ask: false };
+  if (L.secs < 45) return { head: 'Nice start.', sub: `${more} s more counts today.`, ask: false };
   if (L.tracked < 0.5) return { head: 'Were you dancing?', sub: 'We lost sight of you.', ask: true };
-  return L.sum.score >= 70 ? { head: 'That was it.', sub: '', ask: false } : { head: 'You showed up.', sub: '', ask: false };
+  if (rec?.counted) return { head: L.sum.score >= 70 ? 'Day counted. Great one.' : 'Day counted.', sub: '', ask: false };
+  return { head: 'Nice one.', sub: '', ask: false };
 }
 
 function revealResults(rec) {
@@ -1061,15 +1120,25 @@ function animateToday(share, counted) {
     if (k < 1 && flow.is('results')) requestAnimationFrame(step);
   };
   step();
-  if (counted) { music.chime(0.05); const fl = $('floor-label'); fl.textContent = 'Today \u2713'; fl.classList.add('on'); app.todayLabel = true; }
+  if (counted) music.chime(0.05);
+  setTodayLabel(counted);
+}
+/** The label on the gold ring under Future You: is today counted yet? */
+function setTodayLabel(counted) {
+  const fl = $('floor-label');
+  const L = app.last;
+  const more = Math.max(1, Math.ceil(45 - (L?.secs || 0)));
+  fl.textContent = counted ? 'Today counted' : L?.practice || (L?.secs >= 45) ? '' : `${more} sec more counts today`;
+  fl.classList.toggle('on', !!fl.textContent); app.todayLabel = !!fl.textContent;
 }
 function showLevelUp(rec) {
   view.spin();
   view.setLevel(rec.after.level);
   $('lu-level').textContent = `LEVEL ${rec.after.level}`;
   $('lu-name').textContent = rec.after.title;
-  $('lu-new').textContent = `New · ${rec.after.unlock}`;
+  $('lu-new').textContent = `New: ${rec.after.unlock}`;
   $('levelup').classList.add('on');
+  frameStage();
   music.chime(0.09);
   say(`Level up. ${rec.after.title}.`, { force: true });
 }
@@ -1081,7 +1150,8 @@ function finishReveal() {
   view.setToday(app.rec?.counted ? 1 : Math.min(0.95, app.last.secs / 45), true);
   if (!flow.is('results')) return;
   showSheet('results', { modal: false });
-  announce(`${$('results-title').textContent} ${$('hero-word').textContent} ${$('hero-num').textContent}`.trim(), true);
+  requestAnimationFrame(frameStage);
+  announce(`${$('results-title').textContent} ${$('hero').hidden ? '' : `Sync ${$('hero-num').textContent}`}`.trim(), true);
   if (app.rec && !app.rec.leveledUp) say(app.rec.counted ? 'Nice. That counts.' : '', { force: true, caption: false });
   setTimeout(() => $('btn-again').focus({ preventScroll: true }), 40);
   armIdle();
@@ -1093,74 +1163,68 @@ function armIdle() {
 
 function renderResults(rec) {
   const L = app.last;
-  const o = outcome(L);
+  const o = outcome(L, rec || app.rec);
   $('results-title').textContent = o.head;
   $('results-sub').textContent = o.sub;
   $('results-ask').hidden = !o.ask || !!rec;
   const showHero = L.usedCamera && !L.watch && L.tracked >= 0.5 && L.secs >= 10;
   $('hero').hidden = !showHero;
+  const weakest = L.segAvgs.length ? L.segAvgs.reduce((a, b) => (b.avg < a.avg ? b : a)) : null;
+  const practice = weakest && weakest.avg < 60 && !L.practice ? weakest : null;
   if (showHero) {
     const sc = L.sum.score;
     const g = gradeOf(sc / 100);
-    $('hero-word').textContent = g ? g.word : 'Nice';
-    $('hero-num').textContent = `${sc} sync`;
-    $('hero-word').parentElement.classList.toggle('gold', !!g && g.tone === 'perfect');
-    $('ctx-fill').style.width = '0';
-    requestAnimationFrame(() => ($('ctx-fill').style.width = `${sc}%`));
+    $('hero-word').textContent = 'Sync';
+    $('hero-num').textContent = `${sc}%`;
+    $('hero-num').parentElement.classList.toggle('gold', !!g && g.tone === 'perfect');
     const pb = app.prevBest;
-    $('ctx-best').hidden = !pb?.bestSync; if (pb?.bestSync) $('ctx-best').style.left = `${pb.bestSync}%`;
-    $('ctx-last').hidden = pb?.lastSync == null; if (pb?.lastSync != null) $('ctx-last').style.left = `${pb.lastSync}%`;
     let note = 'Your first score. Beat it next time.';
-    if (pb?.bestSync != null && sc > pb.bestSync) note = 'Your best yet';
-    else if (pb?.lastSync != null && sc > pb.lastSync) note = `+${sc - pb.lastSync} on last time`;
-    else if (pb?.lastSync != null) note = '';
+    if (pb?.bestSync != null && sc > pb.bestSync) note = 'Your best yet.';
+    else if (pb?.lastSync != null && sc > pb.lastSync) note = `Up ${sc - pb.lastSync} on last time.`;
+    else if (practice) note = `${MOVES[practice.moveId].name} was the trickiest.`;
+    else if (pb?.lastSync != null) note = 'Steady. Keep showing up.';
     $('hero-note').textContent = note;
   }
   // quiet row: only known, non-zero facts
   const bits = [];
-  const mins = L.secs >= 60 ? `${Math.round(L.secs / 60)} min` : L.secs >= 1 ? `${Math.round(L.secs)} sec` : '';
+  const mins = L.secs >= 60 ? `${Math.round(L.secs / 60)} min` : L.secs >= 1 ? `${Math.round(L.secs)} s` : '';
   if (mins) bits.push(mins);
-  if (prog.days.length) bits.push(`Day ${prog.days.length}`);
   const st = progress.streak(prog.days);
   if (st > 1) bits.push(`${st} day streak`);
   if (L.gold) bits.push(`${L.gold} gold`);
   $('quiet').textContent = bits.join(' · ');
-  // practice the weakest move
-  const weakest = L.segAvgs.length ? L.segAvgs.reduce((a, b) => (b.avg < a.avg ? b : a)) : null;
-  if (weakest && weakest.avg < 60 && !L.practice) {
+  // practice the weakest move: a second choice next to Again
+  if (practice) {
     $('btn-practice').hidden = false;
-    $('practice-img').src = pictoURL(weakest.moveId, { size: 48, seated: S.seated });
-    $('practice-text').textContent = `Practice ${MOVES[weakest.moveId].name}`;
-    $('btn-practice').dataset.move = weakest.moveId;
+    $('practice-img').src = pictoURL(practice.moveId, { size: 48, seated: S.seated });
+    $('practice-text').textContent = `Practice ${MOVES[practice.moveId].name}`;
+    $('btn-practice').dataset.move = practice.moveId;
   } else $('btn-practice').hidden = true;
   // the caring lag note, once ever
   $('lag-note').hidden = true;
   if (L.usedCamera && L.lag > L.spb / 4 && tip('lagNote')) $('lag-note').hidden = false;
-  $('colours').hidden = !(prog.sessions === 1 && rec && !settings.tint);
   updateLevelChip();
 }
 
 // ---------------- progress ----------------
 function renderProgress() {
-  const days = prog.days.length;
-  const L = levelNow(), nx = progress.nextLevel(days);
+  const { L, share, next } = levelLine();
   view.setLevel(L.level);
-  $('progress-title').textContent = L.title;
-  $('progress-sub').textContent = nx ? `${nx.days - days} more day${nx.days - days === 1 ? '' : 's'} to ${nx.title}` : 'Fully lit. Keep it going.';
+  $('progress-title').textContent = `Level ${L.level} of ${progress.LEVELS.length}`;
+  $('progress-sub').textContent = `${shortTitle(L.title)}. ${next}.`.replace('..', '.');
+  $('prog-bar').style.width = '0';
+  requestAnimationFrame(() => ($('prog-bar').style.width = `${Math.max(4, Math.round(share * 100))}%`));
   const path = $('path');
   path.innerHTML = '';
-  let label = path.nextElementSibling;
-  if (!label?.classList.contains('path-label')) { label = document.createElement('p'); label.className = 'path-label'; path.after(label); }
-  label.textContent = nx ? `Day ${days} of ${nx.days}` : '';
   for (const lv of progress.LEVELS) {
     const li = document.createElement('li');
-    li.className = lv.level < L.level ? 'done' : lv.level === L.level ? 'cur' : lv.level >= 9 ? 'gold' : '';
-    if (lv.level <= L.level && lv.level !== L.level) li.classList.add('done');
-    const b = document.createElement('button');
-    b.textContent = lv.level;
-    b.setAttribute('aria-label', `Level ${lv.level}, ${lv.title}. ${lv.unlock}`);
-    if (lv.level > L.level) b.addEventListener('click', () => previewLevel(lv, label));
-    li.appendChild(b); path.appendChild(li);
+    li.className = lv.level < L.level ? 'done' : lv.level === L.level ? 'cur' : `later${lv.level >= 9 ? ' gold' : ''}`;
+    const el = document.createElement(lv.level > L.level ? 'button' : 'div');
+    const when = lv.level <= L.level ? (lv.level === L.level ? 'Now' : '') : `Day ${lv.days}`;
+    el.innerHTML = `<span class="n">${lv.level <= L.level && lv.level !== L.level ? '<svg viewBox="0 0 24 24" width="14" height="14" style="stroke-width:3"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : lv.level}</span><span class="t"><b>${escapeHTML(shortTitle(lv.title))}</b><small>${escapeHTML(lv.unlock)}</small></span><span class="d">${when}</span>`;
+    el.setAttribute('aria-label', `Level ${lv.level}, ${shortTitle(lv.title)}. ${lv.unlock}. ${when}`);
+    if (lv.level > L.level) el.addEventListener('click', () => previewLevel(lv));
+    li.appendChild(el); path.appendChild(li);
   }
   // last 14 days
   const box = $('dots');
@@ -1179,14 +1243,15 @@ function renderProgress() {
     box.appendChild(sp);
     d.setDate(d.getDate() + 1);
   }
+  $('days-n').textContent = `${n} of 14`;
   box.setAttribute('aria-label', `Danced ${n} of the last 14 days`);
 }
 let previewT = 0;
-function previewLevel(lv, label) {
+function previewLevel(lv) {
   view.setLevel(lv.level);
-  label.textContent = `Preview · ${lv.unlock}`;
+  toast(`Preview: ${lv.unlock}`, 2500);
   clearTimeout(previewT);
-  previewT = setTimeout(() => { if (flow.is('progress')) { view.setLevel(levelNow().level); renderProgress(); } }, 3000);
+  previewT = setTimeout(() => { if (flow.is('progress')) view.setLevel(levelNow().level); }, 3000);
 }
 
 async function matchOutfit() {
@@ -1307,20 +1372,22 @@ function frame(now) {
   app.presence += (follow - app.presence) * Math.min(1, dt * 4);
   const src = app.presence > 0.01 && app.userDirs ? blendDirs(coachDirs, app.userDirs, app.presence) : coachDirs;
   view.render(enhanceDirs(src, view.level, (t * tl.bpm) / 60, S.reduced), dt, { ghostDirs });
-  if (sc === 'home' || app.todayLabel) placeFloorLabel();
+  if (app.todayLabel) placeFloorLabel();
 
   if (sc === 'setup') setupTick(now);
   else if (sc === 'countin') countinTick(t);
   else if (sc === 'play') {
     playTick(t, now);
-    if (app.camera && !app.watch && app.tracker && !app.presenceState.inFrame && now - app.startedAt > 3000) enterAway();
+    const ended = app.stream?.getVideoTracks()[0]?.readyState === 'ended';
+    if (ended) onCameraDead();
+    else if (app.camera && !app.watch && app.tracker && !app.presenceState.inFrame && now - app.startedAt > 3000) enterAway();
   } else if (sc === 'away') {
     if (app.presenceState.inFrame && app.presenceState.inSince != null && now - app.presenceState.inSince > 1000) resumeFromPause({ fromMove: true });
     else if (now - app.awayAt > 60000) endSession();
   } else if (sc === 'home' && app.camera && app.presenceState.inFrame && app.presenceState.inSince != null && now - app.presenceState.inSince > 1200) {
     flow.go('setup');
   }
-  if (dancing && sc !== 'play') drawOverlay(null, t);
+  if ((dancing && sc !== 'play') || sc === 'setup') drawOverlay(null, t);
   if (dancing) strip.render(app.timeline || introTl, timelineAt(app.timeline || introTl, t).beat, { seated: S.seated });
 }
 
@@ -1365,7 +1432,7 @@ function wire() {
   $('btn-continue').addEventListener('click', startSetup);
   $('btn-watch').addEventListener('click', () => startWatch());
   $('btn-watch2').addEventListener('click', () => startWatch());
-  $('btn-change').addEventListener('click', () => { $('home-back').hidden = true; $('home-first').hidden = false; applySettings(); $('tiles').querySelector('[aria-checked=true]')?.focus(); });
+  $('btn-change').addEventListener('click', () => { showPicker(); $('tiles').querySelector('[aria-checked=true]')?.focus(); });
   $('btn-camoff').addEventListener('click', () => { app.camOffThisVisit = true; stopCamera(); $('back-hint').textContent = suggestion(settings.routine); });
   $('lvl-chip').addEventListener('click', () => { if (flow.is('home', 'results')) { stopCamera(); flow.go('progress'); } });
   $('btn-close-progress').addEventListener('click', () => flow.go('home'));
@@ -1383,8 +1450,7 @@ function wire() {
     else if (e.key === 'ArrowUp') { e.preventDefault(); opts[(i - 1 + opts.length) % opts.length]?.focus(); }
     else if (e.key === 'Escape') { e.stopPropagation(); closeCamPop(); $('cam-chip').focus(); }
   });
-  $('mini-shy').addEventListener('click', () => { settings.shy = !settings.shy; applySettings(); });
-  $('mini-seated').addEventListener('click', () => { settings.comfort = S.seated ? 'standing' : 'seated'; app.smoother.reset(); applySettings(); });
+  $('btn-comfort').addEventListener('click', () => { showSheet('settings'); applySettings(); renderCamList($('s-cams')); setTimeout(() => { $('g-comfort').scrollIntoView({ block: 'center' }); $('comfort').querySelector('[aria-checked=true]')?.focus(); }, 60); });
   $('btn-pause').addEventListener('click', togglePause);
   $('btn-resume').addEventListener('click', () => {
     if (flow.is('camlost') && $('btn-resume').dataset.cam) switchCamera($('btn-resume').dataset.cam);
@@ -1399,9 +1465,9 @@ function wire() {
   $('p-captions').addEventListener('click', () => { settings.captions = !settings.captions; applySettings(); });
   // results
   $('btn-again').addEventListener('click', () => { const L = app.last; if (L?.watch) startWatch(); else startSetup(); });
-  $('btn-another').addEventListener('click', () => { flow.go('home'); $('home-back').hidden = true; $('home-first').hidden = false; applySettings(); });
+  $('btn-another').addEventListener('click', () => { flow.go('home'); showPicker(); });
   $('btn-see-progress').addEventListener('click', () => flow.go('progress'));
-  $('btn-count').addEventListener('click', () => { const rec = recordLast(); if (rec) { app.rec = rec; renderResults(rec); $('results-ask').hidden = true; $('results-title').textContent = 'Counted.'; view.setToday(rec.counted ? 1 : 0.5, true); if (rec.leveledUp) showLevelUp(rec); updateLevelChip(); } });
+  $('btn-count').addEventListener('click', () => { const rec = recordLast(); if (rec) { app.rec = rec; renderResults(rec); $('results-ask').hidden = true; $('results-title').textContent = 'Day counted.'; view.setToday(rec.counted ? 1 : 0.5, true); setTodayLabel(!!rec.counted); if (rec.leveledUp) showLevelUp(rec); updateLevelChip(); } });
   $('btn-nocount').addEventListener('click', () => { $('results-ask').hidden = true; });
   $('btn-practice').addEventListener('click', () => {
     const id = $('btn-practice').dataset.move;
@@ -1410,8 +1476,6 @@ function wire() {
     app.practiceRoutine = r;
     startSetupThen(r);
   });
-  $('btn-colours-yes').addEventListener('click', () => { $('colours').hidden = true; matchOutfit(); });
-  $('btn-colours-no').addEventListener('click', () => { $('colours').hidden = true; });
   $('results').addEventListener('pointerdown', armIdle);
   $('stage').addEventListener('pointerdown', () => { if (flow.is('results') && app.revealing) finishReveal(); });
   $('results').addEventListener('keydown', armIdle);
@@ -1433,7 +1497,7 @@ function wire() {
   sw('s-voice', 'voice', () => { if (!settings.voice) try { speechSynthesis.cancel(); } catch { /* ignore */ } });
   sw('s-captions', 'captions');
   sw('s-shy', 'shy');
-  sw('s-guide', 'guide', () => setTimeout(() => onScreen(flow.screen, flow.screen), 0));
+  sw('s-guide', 'guide');
   sw('s-launch', 'openOnLaunch');
   sw('s-fixed', 'fixedPace');
   bindSeg($('s-reduced'), 'rm', (v) => { settings.reducedChoice = v === 'system' ? null : v === 'on'; applySettings(); });
@@ -1448,7 +1512,7 @@ function wire() {
   });
 
   window.addEventListener('keydown', onKey);
-  window.addEventListener('resize', () => { frameStage(); if (flow.is('play')) fitMoveName(); });
+  window.addEventListener('resize', () => frameStage());
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       if (flow.is('play', 'countin')) togglePause();
@@ -1456,6 +1520,17 @@ function wire() {
       app.hideTimer = setTimeout(() => { if (document.hidden && app.camera) { stopCamera(); app.camOffThisVisit = true; } }, 60000);
     } else clearTimeout(app.hideTimer);
   });
+}
+
+/** The dance picker for someone who has danced before: their level stays in view. */
+function showPicker() {
+  $('home-back').hidden = true; $('home-first').hidden = false;
+  if (prog.sessions > 0) {
+    const { L, next } = levelLine();
+    $('home-title').textContent = 'Pick a dance.';
+    $('home-sub').textContent = `Level ${L.level} · ${shortTitle(L.title)}. ${next}.`;
+  }
+  applySettings();
 }
 
 function startSetupThen(routine) {
@@ -1480,8 +1555,8 @@ function onKey(e) {
   if ((e.code === 'Space' || k === 'k') && flow.is('play', 'countin', 'paused')) { e.preventDefault(); togglePause(); }
   else if (k === 'm' && !e.metaKey && !e.ctrlKey) { if (settings.volume > 0) { app.lastVol = settings.volume; settings.volume = 0; } else settings.volume = app.lastVol || 0.8; applySettings(); toast(settings.volume ? 'Sound on' : 'Sound off', 1500); }
   else if (k === 'c' && app.camera && flow.is('setup', 'camlost')) { e.preventDefault(); openCamPop(); }
-  else if (k === 'g') { settings.guide = !settings.guide; applySettings(); onScreen(flow.screen, flow.screen); toast(settings.guide ? 'Guide on' : 'Guide off', 1500); }
-  else if (e.key === '?') toast('Space pause · M mute · C camera · G guide', 4000);
+  else if (k === 'g') { settings.guide = !settings.guide; applySettings(); toast(settings.guide ? 'Outline on' : 'Outline off', 1500); }
+  else if (e.key === '?') toast('Space pause · M mute · C camera · G outline', 4000);
 }
 
 
@@ -1494,6 +1569,6 @@ export async function start() {
   introTl = buildTimeline(currentRoutine(), { lowImpact: S.low });
   requestAnimationFrame(frame);
   flow.go('home');
-  // start loading the pose model in the background once home is up
-  setTimeout(() => { if (cam.loadSaved()?.used) ensureTracker(); }, 1500);
+  // load the pose model in the background once home is up, so Start is ready when tapped
+  setTimeout(() => ensureTracker({ silent: true }), 1200);
 }

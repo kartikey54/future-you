@@ -41,8 +41,11 @@ export function isKnownDead(dev, dead = loadDead()) {
 
 /** Short, human label for a camera ("EMEET SmartCam S600 (328f:00c0)" becomes "EMEET SmartCam S600"). */
 export function niceLabel(label, i = 0) {
-  const s = String(label || '').split(/[\\/]/).pop().replace(/\.[a-z0-9]{2,5}$/i, '').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '').trim();
-  return s || `Camera ${i + 1}`;
+  const s = String(label || '').split(/[\\/]/).pop().replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '').replace(/\s*\((built-in|usb|front|back)\)\s*$/i, '').trim();
+  // raw ids and test devices read as noise: show a plain number instead
+  if (!s || /^(fake_device_\d+|synthetic|dancer|default|camera\s*\d*|video\d*|[0-9a-f]{12,})$/i.test(s) || /^[\w-]{24,}$/.test(s)) return `Camera ${i + 1}`;
+  return s;
 }
 
 /** Order cameras: saved one first, then USB-style cameras, others, built-in, virtual, known-dead last. Pure. */
@@ -301,6 +304,7 @@ export function watchHealth(video, { onDead = () => {}, onAlive = () => {} } = {
   track?.addEventListener('ended', ended);
   const id = setInterval(() => {
     if (document.hidden) return;
+    if (track?.readyState === 'ended') { ended(); return; } // a stopped camera is gone at once, no second look needed
     const s = sampleFrame(video);
     const t = video.currentTime;
     let isBad = false;

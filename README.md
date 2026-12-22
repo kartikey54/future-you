@@ -27,7 +27,7 @@ It is a game about showing up. Future You levels up from the days you dance, not
 1. Open https://kartikey54.github.io/future-you/ on a laptop or phone.
 2. Pick the One-Minute Taster and press **Start**.
 3. Step back until the five dots on the outline light up. Future You starts copying you right away. Wave at it.
-4. Hold still for a moment (or raise a hand) and the dance starts by itself. Follow the faint guide behind Future You and the move pictures along the bottom.
+4. Hold still for a moment (or raise a hand) and the dance starts by itself. Copy Future You and the move pictures along the bottom. Limbs that need adjusting light up orange on your camera.
 
 No camera, or not in the mood? Press **Just watch** and Future You dances on its own.
 
@@ -54,7 +54,7 @@ Next time, if you allowed the camera, just open the page and step back. The danc
 - **Captions** for every move and tip, plus **voice cues** (both can be turned off).
 - **Reduced motion:** no trails, sparkles or pulses. It follows your system setting until you change it in Settings.
 - **Shy mode** blurs your camera picture, for when you do not want to look at yourself.
-- Keyboard: Space or K pauses, M mutes, C opens the camera picker, G shows or hides the guide, Esc closes a sheet, ? lists the keys. Sheets keep focus inside while open.
+- Keyboard: Space or K pauses, M mutes, C opens the camera picker, G shows or hides your outline, Esc closes a sheet, ? lists the keys. Sheets keep focus inside while open.
 - Screen readers hear every move name through a live region, even with captions off.
 - Works on phones: the layout stacks, and the camera uses the front lens.
 

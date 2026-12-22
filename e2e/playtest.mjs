@@ -94,7 +94,7 @@ async function firstRun() {
   await page.waitForFunction(() => window.__fyd.stats.poseFrames > 15, null, { timeout: 60000 });
   await page.waitForTimeout(600);
   await shot(page, 'desk-04-setup');
-  const setup = await page.evaluate(() => ({ status: document.getElementById('status-line').textContent, markers: [...document.querySelectorAll('.markers circle.on')].map((c) => c.id), cam: window.__fyd.camInfo }));
+  const setup = await page.evaluate(() => ({ status: document.getElementById('status-line').textContent, markers: [...document.querySelectorAll('.found-dots i.on')].map((c) => c.id), cam: window.__fyd.camInfo }));
   report.setup = setup;
   // auto start: the ready ring fills when the dancer is in frame (or a raised hand)
   await waitScreen(page, 'countin|play', 45000);

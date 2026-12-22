@@ -118,12 +118,12 @@ function roundRect(g, x, y, w, h, r) {
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
 
-/** The move strip along the bottom: tiles scroll right to left on the music clock. */
+/** The move strip along the bottom: compact tiles, the current move centred and lit,
+ * the next ones dimmed. Tiles slide over on the last beat of each move. */
 export class Strip {
   constructor(canvas) {
     this.canvas = canvas;
     this.g = canvas.getContext('2d');
-    this.nowFrac = 0.28;
   }
   size() {
     const c = this.canvas, dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -137,40 +137,63 @@ export class Strip {
     const g = this.g;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
-    if (!tl || !w) return;
-    const ppb = Math.max(9, Math.min(18, w / 64));
-    const nowX = w * this.nowFrac;
-    const pad = 10, th = h - pad * 2;
-    const font = '600 13px Archivo, system-ui, sans-serif';
-    for (const seg of tl.segs) {
-      const x0 = nowX + (seg.start - beat) * ppb;
-      const x1 = nowX + (seg.end - beat) * ppb - 6;
-      if (x1 < -20 || x0 > w + 20) continue;
-      const current = beat >= seg.start && beat < seg.end;
-      const past = beat >= seg.end;
-      const gold = seg.gold;
-      g.globalAlpha = past ? 0.3 : 1;
-      roundRect(g, x0, pad, Math.max(8, x1 - x0), th, 12);
-      g.fillStyle = current ? 'rgba(79,240,255,0.10)' : gold ? 'rgba(255,194,74,0.08)' : 'rgba(246,245,250,0.05)';
+    if (!tl || !w || !tl.segs.length) return;
+    const segs = tl.segs;
+    let idx = segs.findIndex((s) => beat < s.end);
+    if (idx < 0) idx = segs.length - 1;
+    const cur = segs[idx];
+    const segLen = cur.end - cur.start;
+    const into = beat - cur.start;
+    const k = Math.max(0, Math.min(1, into - (segLen - 1)));
+    const slide = idx < segs.length - 1 ? k * k * (3 - 2 * k) : 0;
+    const pos = idx + slide;
+    const phone = w < 600;
+    const tile = Math.max(36, Math.floor((h - 46) / 1.2));
+    const pitch = tile + (phone ? 64 : 76);
+    const cx = phone ? w * 0.36 : w * 0.5;
+    const labelY = h - 12;
+    const font = (px, wt) => `${wt} ${px}px Archivo, system-ui, sans-serif`;
+    for (let i = Math.max(0, idx - 2); i < segs.length; i++) {
+      const d = i - pos;
+      if (phone && (d < -1 || d > 1.6)) continue; // phone: current and next only
+      const x = cx + d * pitch;
+      if (x < -pitch || x > w + pitch) continue;
+      const seg = segs[i];
+      const near = Math.max(0, 1 - Math.abs(d));
+      const s = tile * (1 + 0.2 * near);
+      const active = i === idx;
+      const gold = !!seg.gold;
+      const past = i < idx;
+      const alpha = past ? 0.25 * (1 - slide) + 0.1 : active ? 1 : 0.5 + 0.5 * near;
+      const bottom = h - 34;
+      const x0 = x - s / 2, y0 = bottom - s;
+      g.globalAlpha = alpha;
+      roundRect(g, x0, y0, s, s, 14);
+      g.fillStyle = active ? (gold ? 'rgba(255,194,74,0.14)' : 'rgba(79,240,255,0.12)') : 'rgba(246,245,250,0.05)';
       g.fill();
-      g.lineWidth = current ? 1.5 : 1;
-      g.strokeStyle = gold ? GOLD : current ? SIGNAL : 'rgba(246,245,250,0.14)';
+      g.lineWidth = active ? 2 : 1;
+      g.strokeStyle = gold ? GOLD : active ? SIGNAL : 'rgba(246,245,250,0.16)';
+      if (active) { g.shadowColor = gold ? GOLD : SIGNAL; g.shadowBlur = 16; }
       g.stroke();
-      // keep the picture readable when the tile starts left of the screen edge
-      const px = Math.max(x0 + 6, Math.min(x1 - th - 2, current ? nowX + 8 : x0 + 6));
-      const img = pictoImage(seg.moveId, { size: th - 8, color: gold ? GOLD : INK, seated, dpr });
-      g.save();
-      g.beginPath(); g.rect(x0, pad, Math.max(0, x1 - x0), th); g.clip();
-      g.drawImage(img, px, pad + 4, th - 8, th - 8);
-      const tx = px + th;
-      if (x1 - tx > 60) {
-        g.fillStyle = gold ? GOLD : INK;
-        g.font = font;
-        g.textBaseline = 'middle';
-        g.fillText(seg.move.name + (gold ? '  \u2605' : ''), tx, pad + th / 2);
+      g.shadowBlur = 0;
+      const ps = s * 0.82;
+      const img = pictoImage(seg.moveId, { size: Math.round(tile), color: gold ? GOLD : active ? INK : INK, seated, dpr });
+      g.drawImage(img, x - ps / 2, y0 + (s - ps) / 2, ps, ps);
+      // beats left in the current move, as a thin bar inside the tile
+      if (active && into >= 0) {
+        const f = Math.max(0, Math.min(1, into / segLen));
+        g.fillStyle = gold ? GOLD : SIGNAL;
+        roundRect(g, x0 + 10, bottom - 8, Math.max(2, (s - 20) * f), 3, 1.5); g.fill();
       }
-      g.restore();
+      g.font = font(active ? (phone ? 13 : 14) : 12, active ? 750 : 600);
+      g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+      g.fillStyle = gold ? GOLD : INK;
+      let label = seg.move.name;
+      const maxW = pitch - 8;
+      while (g.measureText(label).width > maxW && label.length > 3) label = label.slice(0, -2) + '\u2026';
+      g.fillText(label, x, labelY);
     }
     g.globalAlpha = 1;
+    g.textAlign = 'start';
   }
 }
