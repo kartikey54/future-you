@@ -4,165 +4,346 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Future You: dance with the you of a month from now</title>
-  <meta name="description" content="A follow-along dance and walking workout in your browser. See yourself live, and beside you Future You, mirroring every move. The camera stays on your device." />
-  <meta name="theme-color" content="#0b0820" />
+  <meta name="description" content="A follow-along dance in your browser. Beside you, a glowing Future You copies every move. The camera stays on your device." />
+  <meta name="theme-color" content="#05050A" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-AbgANtVBSw/5IoCvDWReip7ApjGGmoTOPoqwkfilaT4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta property="og:title" content="Future You" />
   <meta property="og:description" content="Dance with the you of a month from now. On-device camera, nothing uploaded." />
   <meta property="og:image" content="assets/og.jpg" />
+  <link rel="preload" href="assets/fonts/Archivo.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="css/app.css" />
+  <script src="js/test-mute.js"></script>
   <script type="importmap">
   { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/jsm/" } }
   </script>
+  <link rel="modulepreload" href="js/app.js" />
+  <link rel="modulepreload" href="js/flow.js" />
+  <link rel="modulepreload" href="js/camera.js" />
+  <link rel="modulepreload" href="js/presence.js" />
+  <link rel="modulepreload" href="js/pictos.js" />
+  <link rel="modulepreload" href="js/avatar.js" />
+  <link rel="modulepreload" href="js/routines.js" />
+  <link rel="modulepreload" href="js/skeleton.js" />
+  <link rel="modulepreload" href="js/score.js" />
+  <link rel="modulepreload" href="js/progress.js" />
+  <link rel="modulepreload" href="js/music.js" />
+  <link rel="modulepreload" href="vendor/three/three.module.js" />
 </head>
-<body>
-  <a class="skip" href="#start-camera">Skip to start</a>
+<body data-screen="boot" data-cam="off">
+  <a class="skip" href="#btn-start">Skip to start</a>
+
+  <!-- boot -->
+  <div class="boot" id="boot" aria-hidden="true">
+    <svg class="glyph" viewBox="0 0 32 32"><circle cx="16" cy="7.5" r="3.6"/><path d="M16 13v8.5M16 21.5l-5 8M16 21.5l5 8M16 14.5L8.5 7M16 14.5L23.5 7"/></svg>
+    <i class="bootline"><b id="bootline"></b></i>
+  </div>
+  <div class="boot-error" id="boot-error" hidden role="alert">
+    <h1 data-headline="boot-error" tabindex="-1">Couldn't load</h1>
+    <p>Check your connection.</p>
+    <button class="btn primary" id="btn-reload">Try again</button>
+  </div>
 
   <header class="topbar">
-    <div class="brand" aria-label="Future You">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="7" r="4"/><path d="M16 12 L16 21 M16 21 L10 30 M16 21 L22 30 M16 14 L7 8 M16 14 L25 8"/></svg>
-      <span>Future&nbsp;You</span>
+    <div class="wordmark" aria-label="Future You">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="7.5" r="3.6"/><path d="M16 13v8.5M16 21.5l-5 8M16 21.5l5 8M16 14.5L8.5 7M16 14.5L23.5 7"/></svg>
+      <span>Future You</span>
     </div>
-    <div class="hud-routine" id="hud-routine" hidden>
-      <span id="hud-routine-name"></span>
-      <div class="progress" aria-hidden="true"><div id="hud-progress"></div></div>
-    </div>
-    <div class="top-actions">
-      <span class="level-chip" id="level-chip" title="Future You level"></span>
-      <button class="icon-btn" id="btn-pause" hidden aria-label="Pause (Space)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+    <div class="playinfo" id="playinfo" aria-live="off"><span id="pi-dance"></span><span class="dot" aria-hidden="true">·</span><span id="pi-left"></span></div>
+    <div class="tb-right">
+      <button class="lvl-chip" id="lvl-chip" hidden aria-label="Progress">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle class="trk" cx="12" cy="12" r="9.5"/><circle class="arc" id="lvl-arc" cx="12" cy="12" r="9.5" pathLength="100"/></svg>
+        <span id="lvl-day"></span>
       </button>
-      <button class="icon-btn" id="btn-settings" aria-label="Settings and accessibility" aria-expanded="false" aria-controls="settings">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+      <button class="icon-btn" id="btn-camoff" hidden aria-label="Turn camera off for this visit">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h3l1.5-2h6l1.5 2h3A1.5 1.5 0 0 1 21 7.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.5" r="3.5"/></svg>
+      </button>
+      <button class="icon-btn" id="btn-pause" aria-label="Pause">
+        <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>
+      </button>
+      <button class="icon-btn" id="btn-settings" aria-label="Settings" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/></svg>
       </button>
     </div>
+    <div class="topline" aria-hidden="true"><b id="topline"></b></div>
   </header>
 
   <main class="stage" id="stage">
-    <section class="panel you" aria-label="You, live from your camera">
+    <canvas id="future" aria-hidden="true"></canvas>
+
+    <section class="cam" id="cam" aria-label="Your camera">
       <video id="video" playsinline muted aria-hidden="true"></video>
       <canvas id="overlay" aria-hidden="true"></canvas>
-      <div class="cam-off" id="cam-off">
-        <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="14" width="26" height="20" rx="4"/><path d="M32 21l10-6v18l-10-6z"/></svg>
-        <p>Your camera shows up here.<br />It stays on this device.</p>
+      <div class="vignette" aria-hidden="true"></div>
+
+      <div class="guide" id="guide" aria-hidden="true">
+        <svg viewBox="0 0 60 100" preserveAspectRatio="xMidYMid meet">
+          <g class="outline">
+            <circle cx="30" cy="12" r="4.6"/>
+            <path class="stand" d="M24.5 20.5h11a3 3 0 0 1 3 3l-.6 24.5a2 2 0 0 1-2 2h-12.8a2 2 0 0 1-2-2L21.5 23.5a3 3 0 0 1 3-3z"/>
+            <path d="M21.6 22.5l-7.2 30M38.4 22.5l7.2 30"/>
+            <path class="legs" d="M25.5 50.5l-1.5 41M34.5 50.5l1.5 41"/>
+            <path class="stool" d="M18 62h24M22 62v30M38 62v30"/>
+          </g>
+          <g class="markers">
+            <circle id="m-head" cx="30" cy="12" r="1.7"/>
+            <circle id="m-lhand" cx="13.8" cy="54" r="1.7"/>
+            <circle id="m-rhand" cx="46.2" cy="54" r="1.7"/>
+            <circle id="m-hips" cx="30" cy="49" r="1.7"/>
+            <circle id="m-feet" cx="30" cy="92" r="1.7"/>
+          </g>
+        </svg>
       </div>
-      <div class="tag">You <span id="you-state"></span></div>
-      <div class="chip-ondevice" id="chip-ondevice" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>
-        <span id="ondevice-text">On this device</span>
+
+      <div class="status" id="status">
+        <div class="status-pill">
+          <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="trk" cx="18" cy="18" r="14"/><circle class="arc" id="ready-arc" cx="18" cy="18" r="14" pathLength="100"/></svg>
+          <span id="status-line">Getting ready</span>
+          <small id="status-sub"></small>
+        </div>
+        <div class="raise" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><path d="M12 9v7M12 16l-3 5M12 16l3 5M12 10.5l-4 3M12 10.5l4.5-6.5"/></svg>
+          <span>Or raise a hand</span>
+        </div>
+        <button class="textbtn" id="start-anyway" hidden>Start anyway</button>
       </div>
+
+      <button class="cam-chip" id="cam-chip" aria-haspopup="listbox" aria-expanded="false" aria-controls="cam-pop">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h3l1.5-2h6l1.5 2h3A1.5 1.5 0 0 1 21 7.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.5" r="3.5"/></svg>
+        <span id="cam-name">Camera</span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <div class="cam-pop" id="cam-pop" role="listbox" aria-label="Cameras" tabindex="-1" hidden></div>
+
+      <div class="mini">
+        <button class="icon-btn" id="mini-shy" aria-pressed="false" aria-label="Shy mode">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <button class="icon-btn" id="mini-seated" aria-pressed="false" aria-label="Seated">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v10h10M7 13v8M17 13v8M7 17h10"/></svg>
+        </button>
+      </div>
+      <div class="cam-dim" aria-hidden="true"></div>
     </section>
 
-    <section class="panel future" aria-label="Future You">
-      <canvas id="future"></canvas>
-      <div class="tag future-tag"><span id="future-title">Future You</span> <span class="sub" id="future-state"></span></div>
-      <div class="feedback" id="feedback" aria-hidden="true"></div>
-      <div class="combo" id="combo" aria-hidden="true"></div>
-    </section>
+    <div class="seam" id="seam" aria-hidden="true">
+      <div class="sync" id="sync" role="meter" aria-label="Sync" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+        <div class="sync-track"><i id="sync-fill"></i><b id="sync-best" hidden></b></div>
+        <span>SYNC</span>
+      </div>
+    </div>
 
-    <!-- coach + cues -->
-    <section class="cuebar" id="cuebar" hidden aria-label="Coach">
-      <div class="coach-box"><canvas id="coach" aria-hidden="true"></canvas><span class="coach-label">Coach</span></div>
-      <div class="cue">
-        <div class="cue-now" id="cue-now">Get ready</div>
-        <div class="cue-caption" id="cue-caption"></div>
-        <div class="counts" id="counts" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="cue-next" id="cue-next"></div>
-      </div>
-      <div class="score" aria-label="Match score">
-        <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="27"/><circle class="val" id="score-ring" cx="32" cy="32" r="27"/></svg>
-        <div class="score-num"><span id="score">0</span><small>match</small></div>
-      </div>
-    </section>
+    <div class="countin" id="countin" aria-hidden="true">
+      <p id="firstup"></p>
+      <div class="digit" id="digit"></div>
+    </div>
 
-    <!-- intro -->
-    <section class="sheet intro" id="intro" aria-labelledby="intro-title">
-      <h1 id="intro-title">Dance with <em>Future&nbsp;You</em>.</h1>
-      <p class="lead">Follow the coach. Beside you, a glowing you of a month from now moves when you move. Show up, and Future You levels up.</p>
-      <fieldset class="routines" id="routine-list"><legend>Pick a dance</legend></fieldset>
-      <div class="toggles">
-        <label class="pill"><input type="checkbox" id="opt-seated" /> <span>Seated</span></label>
-        <label class="pill"><input type="checkbox" id="opt-low" /> <span>Low impact</span></label>
-      </div>
-      <div class="actions">
-        <button class="btn primary" id="start-camera">Start with my camera</button>
-        <button class="btn ghost" id="start-watch">Just watch first</button>
-      </div>
-      <p class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg> Your camera stays on this device. Nothing is recorded or uploaded. Only your streak, settings and any colours you pick are kept, in this browser.</p>
-      <p class="fine">For fun and motivation, not medical advice. Move within what feels good, and stop if anything hurts.</p>
-    </section>
+    <div class="movehud" id="movehud">
+      <h2 class="move-name" id="move-name"></h2>
+      <p class="move-cap" id="move-cap"></p>
+      <div class="ticks" aria-hidden="true"><span id="ticks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><b id="tick-n"></b></div>
+    </div>
 
-    <!-- body check -->
-    <section class="sheet setup" id="setup" hidden aria-labelledby="setup-title">
-      <h2 id="setup-title">Step back so we can see you</h2>
-      <ul class="checks" id="checks">
-        <li data-k="head">Head</li><li data-k="hands">Both hands</li><li data-k="hips">Hips</li><li data-k="feet">Feet <small>(optional)</small></li>
-      </ul>
-      <p class="hint" id="setup-hint">Future You copies you already. Try waving.</p>
-      <p class="raise">Raise a hand above your head to start, or <button class="linkish" id="btn-match-setup" type="button">dress Future You in your colours</button> first (one frame, stays on this device).</p>
-      <div class="actions"><button class="btn primary" id="btn-ready">Start the dance</button></div>
-      <p class="fine" id="setup-error" role="alert"></p>
-    </section>
+    <div class="grades" id="grades" aria-hidden="true"></div>
+    <p class="caption" id="caption" aria-hidden="true"></p>
+    <div class="stage-chips" id="stage-chips" aria-hidden="true"></div>
 
-    <!-- results -->
-    <section class="sheet results" id="results" hidden aria-labelledby="results-title">
-      <h2 id="results-title">You showed up.</h2>
-      <div class="stars" id="stars" aria-label=""></div>
-      <dl class="stats">
-        <div><dt>Match</dt><dd id="r-score">0</dd></div>
-        <div><dt>Best combo</dt><dd id="r-combo">0</dd></div>
-        <div><dt>Streak</dt><dd id="r-streak">1 day</dd></div>
-        <div><dt>Moved</dt><dd id="r-min">1 min</dd></div>
-      </dl>
-      <p class="r-moves" id="r-moves"></p>
-      <p><button class="btn primary" id="btn-count" hidden>I danced along: count today</button></p>
-      <div class="levelup" id="levelup" hidden>
-        <strong>Level up!</strong> <span id="levelup-text"></span>
-      </div>
-      <div class="next-level"><span id="next-level-text"></span><div class="progress"><div id="next-level-bar"></div></div></div>
-      <div class="week-row"><span>Last 14 days</span><div class="week" id="week" role="img"></div><button class="btn small" id="btn-remind">Remind me daily</button></div>
-      <div class="actions">
-        <button class="btn primary" id="btn-again">Dance again</button>
-        <button class="btn ghost" id="btn-menu">Pick another dance</button>
-      </div>
-    </section>
+    <div class="strip" id="strip" aria-hidden="true">
+      <canvas id="strip-canvas"></canvas>
+      <div class="now"><span>NOW</span></div>
+    </div>
 
-    <div class="paused" id="paused" hidden><p>Paused</p><button class="btn primary" id="btn-resume">Keep dancing</button><button class="btn ghost" id="btn-quit">End session</button></div>
+    <div class="floor-label" id="floor-label" aria-hidden="true">You in 30 days</div>
+
+    <div class="levelup" id="levelup" aria-hidden="true">
+      <span class="label" id="lu-level"></span>
+      <strong id="lu-name"></strong>
+      <span class="lu-new" id="lu-new"></span>
+    </div>
   </main>
 
-  <aside class="settings" id="settings" hidden role="dialog" aria-modal="true" aria-label="Settings">
-    <div class="settings-head"><h2>Settings</h2><button class="icon-btn" id="btn-close-settings" aria-label="Close settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-    <h3>Comfort</h3>
-    <label class="row"><input type="checkbox" id="s-seated" /> Seated mode <small>arms and upper body only, a stool for Future You</small></label>
-    <label class="row"><input type="checkbox" id="s-low" /> Low impact <small>no jumps, marches instead</small></label>
-    <label class="row"><input type="checkbox" id="s-captions" checked /> Captions <small>move names and tips on screen</small></label>
-    <label class="row"><input type="checkbox" id="s-voice" checked /> Voice cues <small>spoken move names, with your device's own voice</small></label>
-    <label class="row"><input type="checkbox" id="s-reduced" /> Reduced motion <small>no trails, sparkles or pulses. Follows your system setting until you change it.</small></label>
-    <h3>Sound</h3>
-    <label class="row"><input type="checkbox" id="s-music" checked /> Music</label>
-    <label class="row range">Volume <input type="range" id="s-volume" min="0" max="1" step="0.05" value="0.8" /></label>
-    <h3>Camera</h3>
-    <label class="row"><input type="checkbox" id="s-shy" /> Shy mode <small>blur my camera picture</small></label>
-    <label class="row"><input type="checkbox" id="s-skeleton" checked /> Show tracking dots</label>
-    <h3>Future You</h3>
-    <div class="row seg" role="radiogroup" aria-label="Build">
-      <span>Build</span>
-      <label><input type="radio" name="build" value="classic" checked /> Classic</label>
-      <label><input type="radio" name="build" value="strong" /> Strong</label>
-      <label><input type="radio" name="build" value="soft" /> Soft</label>
+  <!-- home -->
+  <section class="home" id="home" aria-labelledby="home-title">
+    <div class="home-first" id="home-first">
+      <h1 id="home-title" tabindex="-1" data-headline="home">Dance with Future&nbsp;You.</h1>
+      <p class="support">It copies you. Show up, it levels up.</p>
+      <div class="tiles" id="tiles" role="radiogroup" aria-label="Pick a dance"></div>
+      <div class="seg" id="comfort" role="radiogroup" aria-label="Comfort">
+        <button role="radio" data-comfort="standing">Standing</button>
+        <button role="radio" data-comfort="low">Low impact</button>
+        <button role="radio" data-comfort="seated">Seated</button>
+        <i class="thumb" aria-hidden="true"></i>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="btn-start">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h3l1.5-2h6l1.5 2h3A1.5 1.5 0 0 1 21 7.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.5" r="3.5"/></svg>
+          Start
+        </button>
+        <button class="textbtn" id="btn-watch">Just watch</button>
+      </div>
     </div>
-    <button class="btn small" id="btn-match-me">Match my colours</button>
-    <small class="note">Opt-in. Picks your outfit and skin colours from one camera frame, on this device, then forgets the frame.</small>
-    <label class="row"><input type="checkbox" id="s-peek" /> Peek at Month One You <small>preview of level 10</small></label>
-    <h3>Progress</h3>
-    <p class="note" id="progress-note"></p>
-    <button class="btn small danger" id="btn-reset">Reset my progress</button>
-    <h3>About</h3>
-    <p class="note">Pose tracking runs in your browser with MediaPipe. No camera frames leave your device. The page only loads its own files, and voice cues use on-device voices only. Music is composed live by the app. Moves are original. <a href="https://github.com/kartikey54/future-you" target="_blank" rel="noopener">Source code</a>.</p>
+    <div class="home-back" id="home-back" hidden>
+      <h1 id="back-title" tabindex="-1" data-headline="home">Welcome back.</h1>
+      <p class="support" id="back-sub"></p>
+      <div class="actions">
+        <button class="btn primary big" id="btn-continue"></button>
+      </div>
+      <p class="hint" id="back-hint"></p>
+      <div class="links">
+        <button class="textbtn" id="btn-change">Change dance</button>
+        <button class="textbtn" id="btn-watch2">Just watch</button>
+      </div>
+    </div>
+    <p class="disclaimer">For fun, not medical advice. Move within what feels good.</p>
+  </section>
+
+  <!-- camera primer -->
+  <section class="sheet center" id="primer" role="dialog" aria-modal="true" aria-labelledby="primer-title" hidden>
+    <div class="primer-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h3l1.5-2h6l1.5 2h3A1.5 1.5 0 0 1 21 7.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.5" r="3.5"/></svg></div>
+    <h2 id="primer-title" tabindex="-1" data-headline="primer">Camera on?</h2>
+    <p>Your video stays on this device. Nothing is recorded.</p>
+    <div class="actions col">
+      <button class="btn primary" id="btn-cam-on">Turn on camera</button>
+      <button class="textbtn" id="btn-cam-notnow">Not now</button>
+    </div>
+  </section>
+  <div class="allow-hint" id="allow-hint" hidden aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg><span>Choose Allow</span></div>
+
+  <!-- pause, away, camera lost -->
+  <section class="sheet center" id="pause" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+    <h2 id="pause-title" tabindex="-1" data-headline="paused away camlost">Paused</h2>
+    <p id="pause-sub"></p>
+    <div class="pause-cams" id="pause-cams"></div>
+    <div class="actions col">
+      <button class="btn primary" id="btn-resume">Keep dancing</button>
+      <div class="links">
+        <button class="textbtn" id="btn-restart">Restart</button>
+        <button class="textbtn" id="btn-end">End</button>
+      </div>
+    </div>
+    <div class="pause-row" id="pause-row">
+      <label class="mini-range"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg><span class="sr-only">Music</span><input type="range" id="p-volume" min="0" max="1" step="0.05" /></label>
+      <button class="toggle-chip" id="p-voice" aria-pressed="true">Voice</button>
+      <button class="toggle-chip" id="p-captions" aria-pressed="true">Captions</button>
+    </div>
+  </section>
+
+  <!-- results -->
+  <section class="sheet side results" id="results" role="region" aria-labelledby="results-title" hidden>
+    <h2 id="results-title" tabindex="-1" data-headline="results"></h2>
+    <p class="support" id="results-sub"></p>
+    <div class="ask" id="results-ask" hidden>
+      <button class="btn primary" id="btn-count">Yes, count it</button>
+      <button class="textbtn" id="btn-nocount">Not today</button>
+    </div>
+    <div class="hero" id="hero">
+      <div class="hero-stat"><strong id="hero-word"></strong><span id="hero-num"></span></div>
+      <div class="ctxbar" id="ctxbar" aria-hidden="true"><i class="fill" id="ctx-fill"></i><b class="mk you" id="ctx-you"></b><b class="mk best" id="ctx-best"></b><b class="mk last" id="ctx-last"></b></div>
+      <p class="hero-note" id="hero-note"></p>
+    </div>
+    <p class="quiet" id="quiet"></p>
+    <button class="practice" id="btn-practice" hidden><img id="practice-img" alt="" /><span id="practice-text"></span></button>
+    <p class="note" id="lag-note" hidden>You follow about half a beat behind. That's normal.</p>
+    <div class="actions">
+      <button class="btn primary" id="btn-again">Again</button>
+      <button class="btn secondary" id="btn-another">Another dance</button>
+    </div>
+    <button class="textbtn" id="btn-see-progress">See progress</button>
+    <div class="colours" id="colours" hidden>
+      <p>Make Future You wear your colours?</p>
+      <div class="links"><button class="textbtn strong" id="btn-colours-yes">Yes, one photo</button><button class="textbtn" id="btn-colours-no">Not now</button></div>
+    </div>
+  </section>
+
+  <!-- progress -->
+  <section class="sheet side progress" id="progress" role="region" aria-labelledby="progress-title" hidden>
+    <div class="sheet-head">
+      <h2 id="progress-title" tabindex="-1" data-headline="progress"></h2>
+      <button class="icon-btn" id="btn-close-progress" aria-label="Back">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <p class="support" id="progress-sub"></p>
+    <ol class="path" id="path" aria-label="Levels"></ol>
+    <div class="days">
+      <h3>Last 14 days</h3>
+      <div class="dots" id="dots" role="img"></div>
+    </div>
+    <div class="group">
+      <h3>Make it yours</h3>
+      <div class="seg" id="build" role="radiogroup" aria-label="Build">
+        <button role="radio" data-build="classic">Classic</button>
+        <button role="radio" data-build="strong">Strong</button>
+        <button role="radio" data-build="soft">Soft</button>
+        <i class="thumb" aria-hidden="true"></i>
+      </div>
+      <button class="row-btn" id="btn-match"><span>Match my outfit</span><small>Uses one frame. Not saved.</small></button>
+    </div>
+    <div class="group">
+      <h3>Reminder</h3>
+      <div class="remind"><input type="time" id="remind-time" value="19:00" aria-label="Reminder time" /><button class="btn secondary" id="btn-remind">Add to calendar</button></div>
+    </div>
+  </section>
+
+  <!-- camera errors -->
+  <section class="sheet center" id="camerr" role="alertdialog" aria-modal="true" aria-labelledby="camerr-title" hidden>
+    <div class="err-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h3l1.5-2h6l1.5 2h3A1.5 1.5 0 0 1 21 7.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M4 4l16 16"/></svg></div>
+    <h2 id="camerr-title" tabindex="-1" data-headline="camera-error"></h2>
+    <p id="camerr-line"></p>
+    <ol class="steps" id="camerr-steps"></ol>
+    <div class="pause-cams" id="camerr-cams"></div>
+    <div class="actions col">
+      <button class="btn primary" id="btn-camerr-try">Try again</button>
+      <button class="textbtn" id="btn-camerr-alt">Dance without camera</button>
+    </div>
+  </section>
+
+  <!-- settings -->
+  <aside class="sheet side settings" id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+    <div class="sheet-head">
+      <h2 id="settings-title" tabindex="-1">Settings</h2>
+      <button class="icon-btn" id="btn-close-settings" aria-label="Close settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="group">
+      <h3>Sound</h3>
+      <label class="row"><span>Music</span><input type="range" id="s-volume" min="0" max="1" step="0.05" /></label>
+      <label class="row"><span>Voice cues</span><input type="checkbox" class="switch" id="s-voice" /></label>
+    </div>
+    <div class="group">
+      <h3>Screen</h3>
+      <label class="row"><span>Captions</span><input type="checkbox" class="switch" id="s-captions" /></label>
+      <div class="row"><span id="rm-label">Reduced motion</span>
+        <div class="seg small" id="s-reduced" role="radiogroup" aria-labelledby="rm-label">
+          <button role="radio" data-rm="system">Match system</button><button role="radio" data-rm="on">On</button><button role="radio" data-rm="off">Off</button><i class="thumb" aria-hidden="true"></i>
+        </div>
+      </div>
+      <label class="row"><span>Shy mode</span><input type="checkbox" class="switch" id="s-shy" /></label>
+      <label class="row"><span>Show the guide</span><input type="checkbox" class="switch" id="s-guide" /></label>
+    </div>
+    <div class="group">
+      <h3>Camera</h3>
+      <div class="cam-list" id="s-cams" role="listbox" aria-label="Cameras"></div>
+      <label class="row"><span>Open camera on launch</span><input type="checkbox" class="switch" id="s-launch" /></label>
+    </div>
+    <div class="group">
+      <h3>Comfort</h3>
+      <label class="row"><span>Keep pace fixed</span><input type="checkbox" class="switch" id="s-fixed" /></label>
+    </div>
+    <div class="group">
+      <h3>Data</h3>
+      <p class="note">Your video stays on this device. Nothing is recorded.</p>
+      <div class="reset" id="reset">
+        <button class="textbtn danger" id="btn-reset">Reset progress</button>
+        <span class="confirm" id="reset-confirm" hidden>Reset all days? <button class="textbtn danger" id="btn-reset-yes">Yes</button> <button class="textbtn" id="btn-reset-no">No</button></span>
+      </div>
+      <a class="textbtn" href="https://github.com/kartikey54/future-you" target="_blank" rel="noopener">Source code</a>
+    </div>
   </aside>
 
+  <div class="scrim" id="scrim" hidden></div>
   <div class="sr-only" aria-live="polite" id="live"></div>
   <div class="toast" id="toast" role="status" hidden></div>
 

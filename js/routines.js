@@ -10,7 +10,7 @@
 export const MOVES = {
   march: {
     name: 'March',
-    cue: 'March in place, pump your arms',
+    cue: 'Lift your knees, swing your arms',
     beats: 2,
     impact: 'low',
     keys: [
@@ -22,7 +22,7 @@ export const MOVES = {
   },
   stepTouch: {
     name: 'Step Touch',
-    cue: 'Step side to side, open and clap',
+    cue: 'Step side to side, then clap',
     beats: 4,
     impact: 'low',
     keys: [
@@ -46,7 +46,7 @@ export const MOVES = {
   },
   openClose: {
     name: 'Open Wide',
-    cue: 'Open your arms wide, then hug in',
+    cue: 'Arms wide, then hug in',
     beats: 4,
     impact: 'low',
     keys: [
@@ -56,7 +56,7 @@ export const MOVES = {
   },
   sideBend: {
     name: 'Rainbow',
-    cue: 'Sweep an arm over, like a rainbow',
+    cue: 'Sweep one arm over your head',
     beats: 8,
     impact: 'low',
     keys: [
@@ -79,7 +79,7 @@ export const MOVES = {
   },
   kneeLift: {
     name: 'Knee Lift',
-    cue: 'Lift a knee, elbows down to meet it',
+    cue: 'Knee up, elbows meet it',
     beats: 4,
     impact: 'mid',
     keys: [
@@ -92,7 +92,7 @@ export const MOVES = {
   },
   starJack: {
     name: 'Star Jack',
-    cue: 'Jump out into a star, then back in',
+    cue: 'Jump out wide, then in',
     beats: 2,
     impact: 'high',
     keys: [
@@ -103,7 +103,7 @@ export const MOVES = {
   },
   stepJack: {
     name: 'Step Jack',
-    cue: 'Step out wide, arms up, then step in',
+    cue: 'Step out wide, arms up',
     beats: 4,
     impact: 'low',
     keys: [
@@ -125,7 +125,7 @@ export const MOVES = {
   },
   victory: {
     name: 'Victory',
-    cue: 'Arms up in a V. You did it!',
+    cue: 'Arms up in a V',
     beats: 8,
     impact: 'low',
     keys: [
@@ -143,7 +143,7 @@ export const ROUTINES = [
     blurb: 'A quick first dance. Easy moves, big smile.',
     bpm: 112,
     seed: 3,
-    segments: [['march', 8], ['stepTouch', 16], ['reachUp', 16], ['openClose', 16], ['sway', 16], ['skyPunch', 16], ['victory', 8]],
+    segments: [['march', 8], ['stepTouch', 16], ['reachUp', 16], ['openClose', 16], ['sway', 16], ['skyPunch', 16, { gold: true }], ['victory', 8]],
   },
   {
     id: 'sunrise',
@@ -153,7 +153,7 @@ export const ROUTINES = [
     seed: 11,
     segments: [
       ['march', 16], ['stepTouch', 32], ['reachUp', 32], ['march', 16], ['openClose', 32], ['sideBend', 32],
-      ['stepTouch', 32], ['kneeLift', 32], ['march', 16], ['sway', 32], ['stepJack', 32], ['reachUp', 32],
+      ['stepTouch', 32], ['kneeLift', 32], ['march', 16], ['sway', 32], ['stepJack', 32], ['reachUp', 32, { gold: true }],
       ['sideBend', 32], ['march', 16], ['victory', 8],
     ],
   },
@@ -165,7 +165,7 @@ export const ROUTINES = [
     seed: 29,
     segments: [
       ['march', 16], ['stepTouch', 32], ['skyPunch', 32], ['sway', 32], ['starJack', 32], ['kneeLift', 32],
-      ['openClose', 32], ['skyPunch', 32], ['stepTouch', 32], ['starJack', 32], ['sideBend', 32], ['victory', 8],
+      ['openClose', 32], ['skyPunch', 32], ['stepTouch', 32], ['starJack', 32, { gold: true }], ['sideBend', 32], ['victory', 8, { gold: true }],
     ],
   },
 ];
@@ -217,9 +217,9 @@ export function resolveMoveId(id, opts = {}) {
 export function buildTimeline(routine, opts = {}) {
   let beat = 0;
   const segs = [];
-  for (const [id, beats] of routine.segments) {
+  for (const [id, beats, extra] of routine.segments) {
     const moveId = resolveMoveId(id, opts);
-    segs.push({ moveId, move: MOVES[moveId], start: beat, end: beat + beats });
+    segs.push({ baseId: id, moveId, move: MOVES[moveId], start: beat, end: beat + beats, gold: !!extra?.gold });
     beat += beats;
   }
   const countIn = 8; // one bar of 8 counts before the first move

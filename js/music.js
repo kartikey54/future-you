@@ -77,7 +77,7 @@ export class Music {
   }
 
   setVolume(v) { this.volume = v; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); }
-  setMusicOn(on) { this.musicOn = on; if (this.musicBus) this.musicBus.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.05); }
+  setMusicOn(on) { this.musicOn = on; if (this.musicBus) this.musicBus.gain.setTargetAtTime(on ? (this.duckLevel ?? 1) : 0, this.ctx.currentTime, 0.05); }
 
   /** Start a song. countIn beats of clicks first. Returns the AudioContext time of beat 0 of the count-in. */
   start({ bpm, seed, countIn = 8, totalBeats = 256 }) {
@@ -99,6 +99,7 @@ export class Music {
   /** Seconds since the count-in started (master clock for the whole app). */
   now() {
     if (!this.ctx || !this.playing) return 0;
+    if (this.loop && this.frozenAt != null) return this.frozenAt;
     return this.ctx.currentTime - this.t0;
   }
 
@@ -106,6 +107,8 @@ export class Music {
   resume() { if (this.ctx && this.ctx.state !== 'running') return this.ctx.resume(); }
 
   stop() {
+    this.loop = null;
+    this.frozenAt = null;
     this.playing = false;
     clearInterval(this.timer);
     this.timer = null;
@@ -116,10 +119,54 @@ export class Music {
     const c = this.ctx;
     const ahead = c.currentTime + 0.15;
     const step = this.spb / 2;
+    if (this.loop) {
+      // soft pause: replay one bar, quietly, while the clock stands still
+      while (this.loop.at < ahead) {
+        this.playStep(this.loop.step, this.loop.at);
+        this.loop.at += step;
+        this.loop.step++;
+        if (this.loop.step >= this.loop.end) this.loop.step = this.loop.start;
+      }
+      return;
+    }
     while (this.t0 + this.nextStep * step < ahead) {
       this.playStep(this.nextStep, this.t0 + this.nextStep * step);
       this.nextStep++;
     }
+  }
+
+  /** Loop the current bar (on) or stop looping (off). The song clock is frozen while looping. */
+  loopBar(on) {
+    if (!this.ctx || !this.playing) return;
+    if (on && !this.loop) {
+      const step = this.spb / 2;
+      const cur = Math.max(0, Math.floor((this.ctx.currentTime - this.t0) / step));
+      const start = Math.max(0, cur - (cur % 8));
+      this.frozenAt = this.now();
+      this.loop = { start, end: start + 8, step: Math.max(cur + 1, start), at: this.t0 + (cur + 1) * step };
+      if (this.loop.step >= this.loop.end) this.loop.step = start;
+    } else if (!on && this.loop) {
+      this.loop = null;
+    }
+  }
+
+  /** Jump the song clock so that now() reads `seconds`. */
+  seek(seconds) {
+    if (!this.ctx) return;
+    const step = this.spb / 2;
+    this.loop = null;
+    this.frozenAt = null;
+    this.t0 = this.ctx.currentTime + 0.08 - seconds;
+    this.nextStep = Math.max(0, Math.ceil((this.ctx.currentTime + 0.08 - this.t0) / step));
+    if (!this.playing) { this.playing = true; clearInterval(this.timer); this.timer = setInterval(() => this.schedule(), 25); }
+  }
+
+  /** Music level 0..1 on top of the volume (for ducking under voice or a soft pause). */
+  duck(level = 1, time = 0.3) {
+    if (!this.musicBus) return;
+    const on = this.musicOn ? 1 : 0;
+    this.musicBus.gain.setTargetAtTime(level * on, this.ctx.currentTime, time / 3);
+    this.duckLevel = level;
   }
 
   playStep(n, t) {
@@ -241,6 +288,19 @@ export class Music {
     m.t0 = 0.25; m.playing = true;
     for (let n = 0; m.playing && n < (countIn + totalBeats + 6) * 2; n++) m.playStep(n, m.t0 + n * (m.spb / 2));
     return off.startRendering();
+  }
+
+  /** A soft final chord, for a session that ends early. */
+  resolve() {
+    if (!this.ctx || !this.song) return;
+    const t = this.ctx.currentTime + 0.02;
+    this.pad(t, this.song.chords[0], 2.4, 0.09);
+  }
+
+  /** Four short notes, used for the count when no voice is available. */
+  blip(high = false) {
+    const c = this.ensure();
+    this.click(c.currentTime + 0.01, high ? 1568 : 1046);
   }
 
   /** Little chime for level ups and perfects. */

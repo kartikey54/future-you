@@ -15,6 +15,15 @@ export class PoseTracker {
     this.pending = undefined; // latest result not yet read
     this.lastVideoTime = -1;
     this.seq = 0;
+    this.numPoses = 2;
+  }
+
+  /** Track fewer people when the device is slow. */
+  setNumPoses(n) {
+    if (n === this.numPoses) return;
+    this.numPoses = n;
+    if (this.worker) this.worker.postMessage({ type: 'numPoses', n });
+    else { try { this.landmarker?.setOptions({ numPoses: n }); } catch { /* ignore */ } }
   }
 
   async init(onStatus = () => {}) {
@@ -41,7 +50,7 @@ export class PoseTracker {
         else if (m.type === 'error') { clearTimeout(timer); w.terminate(); reject(new Error(m.message)); }
       };
       w.onerror = (err) => { clearTimeout(timer); w.terminate(); reject(err); };
-      w.postMessage({ type: 'init', bundleUrl, wasmBase, modelUrl });
+      w.postMessage({ type: 'init', bundleUrl, wasmBase, modelUrl, numPoses: this.numPoses });
     });
   }
 
@@ -49,7 +58,7 @@ export class PoseTracker {
     const { FilesetResolver, PoseLandmarker } = await import(bundleUrl);
     const fileset = await FilesetResolver.forVisionTasks(wasmBase);
     const make = (delegate) => PoseLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: modelUrl, delegate }, runningMode: 'VIDEO', numPoses: 1,
+      baseOptions: { modelAssetPath: modelUrl, delegate }, runningMode: 'VIDEO', numPoses: this.numPoses,
       minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
     });
     try { this.landmarker = await make('GPU'); this.delegate = 'GPU'; } catch { this.landmarker = await make('CPU'); this.delegate = 'CPU'; }
@@ -58,7 +67,7 @@ export class PoseTracker {
   onResult(m) {
     this.busy = false;
     this.ms = this.ms ? this.ms * 0.85 + m.ms * 0.15 : m.ms;
-    this.pending = m.world ? { world: m.world, image: m.image } : null;
+    this.pending = m.poses && m.poses.length ? { poses: m.poses, world: m.poses[0].world, image: m.poses[0].image } : null;
   }
 
   /**
@@ -88,7 +97,8 @@ export class PoseTracker {
     const dt = performance.now() - t0;
     this.ms = this.ms ? this.ms * 0.9 + dt * 0.1 : dt;
     if (!res || !res.worldLandmarks || !res.worldLandmarks.length) return null;
-    return { world: res.worldLandmarks[0], image: res.landmarks[0] };
+    const poses = res.worldLandmarks.map((w, i) => ({ world: w, image: res.landmarks[i] }));
+    return { poses, world: poses[0].world, image: poses[0].image };
   }
 
   close() {

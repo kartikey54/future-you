@@ -1,5 +1,6 @@
-// The Future You figure (and the coach) drawn with Three.js.
-// A stylised body built from simple shapes, posed every frame from joint positions.
+// Future You, drawn with three.js: a dark, glossy light body with a glowing rim, standing in a
+// spotlight on a dark floor. A second, faint copy of the same body (the guide) shows the coach's
+// move just behind Future You. Posed every frame from joint directions.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -12,70 +13,167 @@ const tmpA = new THREE.Vector3();
 const tmpB = new THREE.Vector3();
 const tmpM = new THREE.Matrix4();
 
+export const COLORS = { void: '#05050A', signal: '#4FF0FF', gold: '#FFC24A', ink: '#F6F5FA' };
+
 const BUILDS = {
   classic: { limb: 1, torsoW: 1, torsoD: 1, hip: 1 },
-  strong: { limb: 1.18, torsoW: 1.14, torsoD: 1.1, hip: 1.02 },
-  soft: { limb: 1.12, torsoW: 1.1, torsoD: 1.18, hip: 1.16 },
+  strong: { limb: 1.16, torsoW: 1.12, torsoD: 1.1, hip: 1.02 },
+  soft: { limb: 1.1, torsoW: 1.08, torsoD: 1.16, hip: 1.14 },
 };
 
-export const PALETTES = {
-  future: { body: '#f2c9a8', outfit: '#5b3cff', accent: '#3ef2d0', hair: '#2a1d3a', rim: '#8ff7ff' },
-  coach: { body: '#c9d3e6', outfit: '#1fbf9a', accent: '#ffffff', hair: '#334155', rim: '#9bf2df' },
-};
+const FLOOR_Y = -(BODY.thigh + BODY.shin) - 0.055;
 
-function rimMaterial(color, rimColor, opts = {}) {
-  const m = new THREE.MeshStandardMaterial({ color, roughness: opts.roughness ?? 0.45, metalness: opts.metalness ?? 0.05 });
-  m.userData.rim = { value: new THREE.Color(rimColor) };
-  m.userData.rimStrength = { value: opts.rim ?? 0.9 };
+// ---------- materials ----------
+function coreMaterial() {
+  const m = new THREE.MeshPhysicalMaterial({ color: '#0B0D14', roughness: 0.35, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.18 });
+  m.userData.rim = { value: new THREE.Color(COLORS.signal) };
+  m.userData.rimStrength = { value: 1 };
+  m.userData.rimPower = { value: 2.2 };
   m.onBeforeCompile = (shader) => {
     shader.uniforms.rimColor = m.userData.rim;
     shader.uniforms.rimStrength = m.userData.rimStrength;
+    shader.uniforms.rimPower = m.userData.rimPower;
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;\nuniform float rimPower;')
       .replace('#include <opaque_fragment>', `
-        float rimF = pow(1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))), 2.4);
-        outgoingLight += rimColor * rimF * rimStrength;
+        float rimF = pow(1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))), rimPower);
+        outgoingLight += rimColor * rimF * rimStrength * 1.6;
         #include <opaque_fragment>`);
   };
   return m;
 }
 
-// A tapered torso: narrow waist, fuller chest, rounded shoulders. Lathe profile around the spine.
-function torsoGeometry() {
+function ghostMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color('#ffffff') }, opacity: { value: 0.18 }, inner: { value: 0.28 } },
+    vertexShader: `varying vec3 vN; varying vec3 vV;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 color; uniform float opacity; uniform float inner; varying vec3 vN; varying vec3 vV;
+      void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.7);
+        gl_FragColor = vec4(color * opacity * (inner + 1.6 * f), 1.0); }`,
+    // drawn in the opaque pass with depth, so overlapping parts never add up into bright blobs
+    transparent: false, depthWrite: true, blending: THREE.AdditiveBlending,
+  });
+}
+
+// ---------- shapes ----------
+/** A tapered limb with rounded ends, from y=0 to y=len. */
+function limbGeo(len, r0, r1) {
+  const pts = [];
+  const n = 8;
+  for (let i = 0; i <= n; i++) { const a = -Math.PI / 2 + (i / n) * (Math.PI / 2); pts.push(new THREE.Vector2(Math.cos(a) * r0, Math.sin(a) * r0)); }
+  for (let i = 0; i <= n; i++) { const a = (i / n) * (Math.PI / 2); pts.push(new THREE.Vector2(Math.max(0.0001, Math.cos(a) * r1), len + Math.sin(a) * r1)); }
+  pts[0].x = 0.0001;
+  const g = new THREE.LatheGeometry(pts, 24);
+  g.computeVertexNormals();
+  g.userData.len = len;
+  return g;
+}
+
+// A torso: fuller chest, narrow waist, rounded shoulders.
+function torsoGeo() {
   const pts = [
-    [0.0, -0.3], [0.1, -0.29], [0.122, -0.24], [0.118, -0.16], [0.128, -0.08], [0.15, 0.0],
-    [0.162, 0.07], [0.158, 0.12], [0.138, 0.16], [0.1, 0.185], [0.05, 0.198], [0.0, 0.2],
+    [0.0001, -0.3], [0.09, -0.29], [0.112, -0.24], [0.108, -0.16], [0.118, -0.08], [0.142, 0.0],
+    [0.158, 0.07], [0.156, 0.12], [0.138, 0.16], [0.1, 0.186], [0.05, 0.199], [0.0001, 0.202],
   ].map(([r, y]) => new THREE.Vector2(r, y));
   const g = new THREE.LatheGeometry(pts, 40);
   g.computeVertexNormals();
   return g;
 }
 
-function gradientTexture(top, bottom) {
+function radialTexture(stops) {
   const c = document.createElement('canvas');
-  c.width = 4; c.height = 256;
+  c.width = c.height = 256;
   const g = c.getContext('2d');
-  const grd = g.createLinearGradient(0, 0, 0, 256);
-  grd.addColorStop(0, top); grd.addColorStop(1, bottom);
-  g.fillStyle = grd; g.fillRect(0, 0, 4, 256);
+  const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  for (const [o, col] of stops) grd.addColorStop(o, col);
+  g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
-function glowTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d');
-  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.35, 'rgba(255,255,255,0.35)');
-  grd.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
-  return new THREE.CanvasTexture(c);
+const GEO = {};
+function geos() {
+  if (GEO.head) return GEO;
+  Object.assign(GEO, {
+    head: new THREE.SphereGeometry(0.1, 32, 24),
+    neck: limbGeo(0.1, 0.044, 0.04),
+    chest: torsoGeo(),
+    pelvis: new THREE.SphereGeometry(0.13, 28, 18),
+    upper: limbGeo(BODY.upperArm, 0.056, 0.045),
+    fore: limbGeo(BODY.forearm, 0.045, 0.031),
+    thigh: limbGeo(BODY.thigh, 0.082, 0.058),
+    shin: limbGeo(BODY.shin, 0.057, 0.04),
+    hand: new THREE.SphereGeometry(0.045, 20, 14),
+    foot: new THREE.CapsuleGeometry(0.043, 0.12, 6, 14),
+  });
+  return GEO;
 }
 
-/** A fading ribbon that follows a point (hand or foot). */
+function makeRig(mat, soleMat) {
+  const G = geos();
+  const group = new THREE.Group();
+  const mk = (g, m = mat) => { const mesh = new THREE.Mesh(g, m); group.add(mesh); return mesh; };
+  const parts = {
+    head: mk(G.head), neck: mk(G.neck), chest: mk(G.chest), pelvis: mk(G.pelvis),
+    lUpper: mk(G.upper), rUpper: mk(G.upper), lFore: mk(G.fore), rFore: mk(G.fore),
+    lThigh: mk(G.thigh), rThigh: mk(G.thigh), lShin: mk(G.shin), rShin: mk(G.shin),
+    lHand: mk(G.hand), rHand: mk(G.hand),
+    lFoot: mk(G.foot, soleMat || mat), rFoot: mk(G.foot, soleMat || mat),
+  };
+  return { group, parts };
+}
+
+function placeLimb(mesh, a, b, thick = 1) {
+  tmpA.set(a[0], a[1], a[2]);
+  tmpB.set(b[0], b[1], b[2]);
+  const len = tmpA.distanceTo(tmpB);
+  mesh.position.copy(tmpA);
+  tmpB.sub(tmpA).normalize();
+  mesh.quaternion.setFromUnitVectors(UP, tmpB);
+  mesh.scale.set(thick, len / (mesh.geometry.userData.len || 1), thick);
+}
+
+function poseRig(rig, j, d, build) {
+  const P = rig.parts, bd = BUILDS[build] || BUILDS.classic;
+  const up = new THREE.Vector3(...d.up).normalize();
+  const right = new THREE.Vector3(...d.right).normalize();
+  const fwd = new THREE.Vector3().crossVectors(right, up).normalize();
+  right.crossVectors(up, fwd).normalize();
+  tmpM.makeBasis(right, up, fwd);
+  P.chest.position.set(...j.neck).addScaledVector(up, -0.2);
+  P.chest.quaternion.setFromRotationMatrix(tmpM);
+  P.chest.scale.set(1.24 * bd.torsoW, 1, 0.64 * bd.torsoD);
+  P.pelvis.position.set(...j.pelvis).addScaledVector(up, 0.05);
+  P.pelvis.quaternion.setFromRotationMatrix(tmpM);
+  P.pelvis.scale.set(1.02 * bd.hip, 0.78, 0.7 * bd.torsoD);
+  placeLimb(P.neck, j.neck, j.head, 1);
+  P.neck.scale.y *= 0.55;
+  P.head.position.set(...j.head).addScaledVector(up, 0.01);
+  P.head.quaternion.setFromRotationMatrix(tmpM);
+  P.head.scale.set(0.86, 1.12, 0.94);
+  placeLimb(P.lUpper, j.lSh, j.lEl, bd.limb); placeLimb(P.rUpper, j.rSh, j.rEl, bd.limb);
+  placeLimb(P.lFore, j.lEl, j.lWr, bd.limb); placeLimb(P.rFore, j.rEl, j.rWr, bd.limb);
+  placeLimb(P.lThigh, j.lHip, j.lKn, bd.limb); placeLimb(P.rThigh, j.rHip, j.rKn, bd.limb);
+  placeLimb(P.lShin, j.lKn, j.lAn, bd.limb); placeLimb(P.rShin, j.rKn, j.rAn, bd.limb);
+  // paddle hands, along the forearm
+  for (const [hand, el, wr] of [[P.lHand, j.lEl, j.lWr], [P.rHand, j.rEl, j.rWr]]) {
+    tmpB.set(wr[0] - el[0], wr[1] - el[1], wr[2] - el[2]).normalize();
+    hand.position.set(wr[0], wr[1], wr[2]).addScaledVector(tmpB, 0.055);
+    hand.quaternion.setFromUnitVectors(UP, tmpB);
+    hand.scale.set(0.78 * bd.limb, 1.4, 0.45 * bd.limb);
+  }
+  // wedge feet, pointing forward, tilting a little with the shin
+  for (const [foot, an, kn] of [[P.lFoot, j.lAn, j.lKn], [P.rFoot, j.rAn, j.rKn]]) {
+    foot.position.set(an[0], an[1] - 0.035, an[2] + 0.06);
+    const shz = (an[2] - kn[2]) / (Math.hypot(an[0] - kn[0], an[1] - kn[1], an[2] - kn[2]) || 1);
+    foot.rotation.set(Math.PI / 2 + Math.max(-0.6, Math.min(0.9, shz * 1.2)), 0, 0);
+    foot.scale.set(1, 1, 0.62);
+  }
+}
+
+/** A fading ribbon behind a hand or foot. */
 class Trail {
   constructor(color, length = 28, width = 0.05) {
     this.n = length; this.width = width;
@@ -91,14 +189,13 @@ class Trail {
     this.mat = new THREE.ShaderMaterial({
       uniforms: { color: { value: new THREE.Color(color) } },
       vertexShader: 'attribute float alpha; varying float vA; void main(){ vA = alpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: 'uniform vec3 color; varying float vA; void main(){ gl_FragColor = vec4(color * 1.6, vA); }',
+      fragmentShader: 'uniform vec3 color; varying float vA; void main(){ gl_FragColor = vec4(color * 1.4, vA); }',
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.frustumCulled = false;
   }
   push(p) {
-    // fill gaps when frames are slow, so the ribbon stays smooth
     const last = this.points[0];
     const steps = last ? Math.min(4, Math.floor(Math.hypot(p.x - last[0], p.y - last[1]) / 0.035)) : 0;
     for (let i = 1; i <= steps; i++) {
@@ -111,14 +208,13 @@ class Trail {
     for (let i = 0; i < this.n; i++) {
       const a = pts[Math.min(i, pts.length - 1)];
       const b = pts[Math.min(i + 1, pts.length - 1)];
-      let dx = a[0] - b[0], dy = a[1] - b[1];
+      const dx = a[0] - b[0], dy = a[1] - b[1];
       const l = Math.hypot(dx, dy) || 1;
-      // side vector, perpendicular to motion in the screen plane
       const sx = -dy / l, sy = dx / l;
       const fade = 1 - i / this.n;
       const w = this.width * fade;
       this.pos.set([a[0] + sx * w, a[1] + sy * w, a[2], a[0] - sx * w, a[1] - sy * w, a[2]], i * 6);
-      const al = i < pts.length - 1 ? fade * fade * 0.85 : 0;
+      const al = i < pts.length - 1 ? fade * fade * 0.5 : 0;
       this.alpha[i * 2] = al; this.alpha[i * 2 + 1] = al;
     }
     this.mesh.geometry.attributes.position.needsUpdate = true;
@@ -128,235 +224,287 @@ class Trail {
 }
 
 export class AvatarView {
-  /**
-   * canvas: target canvas. kind: 'future' | 'coach'.
-   */
-  constructor(canvas, { kind = 'future', bloom = true } = {}) {
+  constructor(canvas, { bloom = true } = {}) {
     this.canvas = canvas;
-    this.kind = kind;
-    this.palette = { ...PALETTES[kind] };
     this.level = 1;
     this.build = 'classic';
     this.seated = false;
     this.reducedMotion = false;
     this.beatPulse = 0;
     this.time = 0;
+    this.focus = { x: 0.5, y: 0.5, h: 0.8 };
+    this.rimBoost = 1; this.rimBoostTarget = 1; this.rimSpike = 0;
+    this.gold = false;
+    this.tint = null;
+    this.zoom = 1; this.zoomTarget = 1;
+    this.spinT = -1;
+    this.ghostMode = 'off';
+    this.ghostOpacity = 0.18; this.ghostTarget = 0.18;
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
     const small = Math.min(window.innerWidth, window.innerHeight) < 600;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, kind === 'coach' ? 1 : small ? 1.25 : 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 1.5 : 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.0;
+    renderer.setClearColor(COLORS.void, 1);
     this.renderer = renderer;
 
     const scene = new THREE.Scene();
-    scene.background = kind === 'coach' ? gradientTexture('#102a2a', '#0b1720') : gradientTexture('#1a1046', '#07061a');
+    scene.background = new THREE.Color(COLORS.void);
     this.scene = scene;
-    this.camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
-    this.camera.position.set(0, 0.1, 5);
-    this.camera.lookAt(0, 0.05, 0);
+    this.camera = new THREE.PerspectiveCamera(34, 1, 0.1, 60);
 
-    scene.add(new THREE.HemisphereLight(0xb8c4ff, 0x1a1030, 1.1));
-    const key = new THREE.DirectionalLight(0xffffff, 2.2);
-    key.position.set(1.5, 3, 4);
+    scene.add(new THREE.HemisphereLight(0x9fb4ff, 0x05050a, 0.5));
+    const key = new THREE.DirectionalLight(0xffffff, 1.6);
+    key.position.set(1.2, 4, 3);
     scene.add(key);
-    const back = new THREE.DirectionalLight(kind === 'coach' ? 0x66ffd9 : 0x9d7bff, 2.5);
+    const top = new THREE.SpotLight(0xdff9ff, 16, 9, 0.5, 0.6, 1.2);
+    top.position.set(0, 4.2, 0.6);
+    top.target.position.set(0, FLOOR_Y, 0);
+    scene.add(top, top.target);
+    const back = new THREE.DirectionalLight(0x4ff0ff, 1.2);
     back.position.set(-2, 2, -3);
     scene.add(back);
 
-    this.makeFloor();
-    this.makeFigure();
+    this.makeStage();
+    this.core = coreMaterial();
+    this.sole = coreMaterial();
+    this.rig = makeRig(this.core, this.sole);
+    scene.add(this.rig.group);
+    this.ghostMat = ghostMaterial();
+    this.ghost = makeRig(this.ghostMat);
+    this.ghost.group.renderOrder = -1;
+    this.ghost.group.traverse((o) => { o.renderOrder = -1; });
+    this.ghost.group.visible = false;
+    scene.add(this.ghost.group);
     this.makeEffects();
 
-    if (bloom && kind === 'future') {
+    if (bloom) {
       this.composer = new EffectComposer(renderer);
       this.composer.addPass(new RenderPass(scene, this.camera));
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.6, 0.72);
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.8, 0.5, 0.6);
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
     }
 
     this.ro = new ResizeObserver(() => this.resize());
-    this.ro.observe(canvas.parentElement || canvas);
+    this.ro.observe(canvas);
     this.resize();
     this.setLevel(1);
   }
 
-  makeFloor() {
-    const floorY = -(BODY.thigh + BODY.shin) - 0.06;
-    this.floorY = floorY;
-    const disc = new THREE.Mesh(
-      new THREE.CircleGeometry(1.4, 64),
-      new THREE.ShaderMaterial({
-        uniforms: { color: { value: new THREE.Color(this.kind === 'coach' ? '#1fbf9a' : '#6a4cff') }, pulse: { value: 0 }, glow: { value: 0.35 } },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-        fragmentShader: `uniform vec3 color; uniform float pulse; uniform float glow; varying vec2 vUv;
-          void main(){ float r = length(vUv - 0.5) * 2.0;
-            float base = smoothstep(1.0, 0.0, r) * glow;
-            float ring = smoothstep(0.08, 0.0, abs(r - (0.35 + pulse * 0.6))) * (1.0 - pulse) * 1.2;
-            float rim = smoothstep(0.03, 0.0, abs(r - 0.92)) * 0.6;
-            gl_FragColor = vec4(color * (base + ring + rim), (base + ring + rim)); }`,
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      }),
-    );
-    disc.rotation.x = -Math.PI / 2;
-    disc.position.y = floorY;
-    this.floor = disc;
-    this.scene.add(disc);
-    const sc = document.createElement('canvas'); sc.width = sc.height = 64;
-    const sg = sc.getContext('2d'); const gr = sg.createRadialGradient(32, 32, 0, 32, 32, 32);
-    gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); sg.fillStyle = gr; sg.fillRect(0, 0, 64, 64);
-    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.45), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false }));
-    this.shadow.rotation.x = -Math.PI / 2;
-    this.shadow.position.y = floorY + 0.002;
-    this.scene.add(this.shadow);
+  makeStage() {
+    const s = this.scene;
+    // a dark floor that melts into the void, so there is never a horizon line
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(7, 64), new THREE.MeshBasicMaterial({ map: radialTexture([[0, '#10131c'], [0.25, '#0a0c13'], [1, '#05050A']]) }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = FLOOR_Y - 0.002;
+    s.add(floor);
+
+    this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture([[0, 'rgba(79,240,255,0.55)'], [0.35, 'rgba(79,240,255,0.16)'], [1, 'rgba(79,240,255,0)']]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 });
+    this.pool = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), this.poolMat);
+    this.pool.rotation.x = -Math.PI / 2;
+    this.pool.position.y = FLOOR_Y;
+    s.add(this.pool);
+
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.5), new THREE.MeshBasicMaterial({ map: radialTexture([[0, 'rgba(0,0,0,0.85)'], [1, 'rgba(0,0,0,0)']]), transparent: true, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = FLOOR_Y + 0.003;
+    this.shadow = shadow;
+    s.add(shadow);
+
+    // beat ring: expands from the feet over one beat
+    this.ringMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 96), this.ringMat);
+    this.ring.rotation.x = -Math.PI / 2;
+    this.ring.position.y = FLOOR_Y + 0.004;
+    s.add(this.ring);
+
+    // today's ring on the results stage: a 2.4 m gold circle that draws itself closed
+    this.todayMat = new THREE.ShaderMaterial({
+      uniforms: { progress: { value: 0 }, color: { value: new THREE.Color(COLORS.gold) }, alpha: { value: 0 } },
+      vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: `uniform float progress; uniform vec3 color; uniform float alpha; varying vec2 vP;
+        void main(){ float a = atan(vP.x, -vP.y) / 6.2831853; a = fract(a + 1.0); if (a > progress) discard; gl_FragColor = vec4(color * 1.6 * alpha, alpha); }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    this.today = new THREE.Mesh(new THREE.RingGeometry(1.16, 1.2, 160), this.todayMat);
+    this.today.rotation.x = -Math.PI / 2;
+    this.today.position.y = FLOOR_Y + 0.005;
+    this.today.visible = false;
+    s.add(this.today);
+    this.todayTrack = new THREE.Mesh(new THREE.RingGeometry(1.17, 1.19, 160), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.06, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.todayTrack.rotation.x = -Math.PI / 2;
+    this.todayTrack.position.y = FLOOR_Y + 0.004;
+    this.todayTrack.visible = false;
+    s.add(this.todayTrack);
+
+    // spotlight cone: soft, vertical fade, no haze
+    const H = 5.2;
+    this.coneMat = new THREE.ShaderMaterial({
+      uniforms: { color: { value: new THREE.Color('#bff8ff') }, strength: { value: 0.1 } },
+      vertexShader: `varying float vY; varying vec3 vN; varying vec3 vV;
+        void main(){ vY = (position.y + ${(H / 2).toFixed(2)}) / ${H.toFixed(2)}; vec4 mv = modelViewMatrix * vec4(position,1.0);
+          vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform vec3 color; uniform float strength; varying float vY; varying vec3 vN; varying vec3 vV;
+        void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 2.0);
+          float a = strength * edge * smoothstep(0.0, 0.25, vY) * (0.55 + 0.45 * vY);
+          gl_FragColor = vec4(color * a, 1.0); }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    this.cone = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 1.25, H, 64, 1, true), this.coneMat);
+    this.cone.position.y = FLOOR_Y + H / 2;
+    s.add(this.cone);
 
     // a stool for seated mode
     const stool = new THREE.Group();
-    const seatMat = new THREE.MeshStandardMaterial({ color: '#3b3566', roughness: 0.6 });
-    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.06, 32), seatMat);
-    stool.add(seat);
+    const seatMat = new THREE.MeshStandardMaterial({ color: '#12141d', roughness: 0.4, metalness: 0.3 });
+    stool.add(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.05, 40), seatMat));
+    const edge = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.006, 6, 64), new THREE.MeshBasicMaterial({ color: COLORS.signal, transparent: true, opacity: 0.5 }));
+    edge.rotation.x = Math.PI / 2; edge.position.y = 0.026;
+    stool.add(edge);
     for (let i = 0; i < 3; i++) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.4, 8), seatMat);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.42, 8), seatMat);
       const a = (i / 3) * Math.PI * 2;
       leg.position.set(Math.cos(a) * 0.15, -0.22, Math.sin(a) * 0.15 - 0.04);
       stool.add(leg);
     }
     stool.visible = false;
     this.stool = stool;
-    this.scene.add(stool);
-  }
-
-  makeFigure() {
-    const p = this.palette;
-    this.mats = {
-      skin: rimMaterial(p.body, p.rim, { rim: 0.6 }),
-      outfit: rimMaterial(p.outfit, p.rim, { rim: 1.0, roughness: 0.35 }),
-      accent: rimMaterial(p.accent, p.accent, { rim: 0.4, roughness: 0.3 }),
-      hair: rimMaterial(p.hair, p.rim, { rim: 0.5, roughness: 0.7 }),
-    };
-    this.mats.accent.emissive = new THREE.Color(p.accent);
-    this.mats.visor = new THREE.MeshStandardMaterial({ color: p.accent, emissive: new THREE.Color(p.accent), emissiveIntensity: 1.1, roughness: 0.2, side: THREE.DoubleSide });
-    this.mats.accent.emissiveIntensity = 0.0;
-    const fig = new THREE.Group();
-    this.figure = fig;
-    this.scene.add(fig);
-
-    const sph = (r, mat) => new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), mat);
-    // limbs are unit-height tapered cylinders, scaled to length each frame
-    const limb = (r0, r1, mat) => {
-      const g = new THREE.CylinderGeometry(r1, r0, 1, 16, 1, true);
-      g.translate(0, 0.5, 0);
-      return new THREE.Mesh(g, mat);
-    };
-    const o = this.mats.outfit, s = this.mats.skin;
-    this.parts = {
-      head: sph(0.118, s),
-      hair: new THREE.Mesh(new THREE.SphereGeometry(0.126, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), this.mats.hair),
-      visor: new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.122, 0.038, 32, 1, true, -Math.PI * 0.42, Math.PI * 0.84), this.mats.visor),
-      neck: limb(0.05, 0.045, s),
-      chest: new THREE.Mesh(torsoGeometry(), o),
-      waist: new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.08, 8, 20), o),
-      lUpper: limb(0.062, 0.05, o), rUpper: limb(0.062, 0.05, o),
-      lFore: limb(0.047, 0.038, o), rFore: limb(0.047, 0.038, o),
-      lThigh: limb(0.085, 0.064, o), rThigh: limb(0.085, 0.064, o),
-      lShin: limb(0.06, 0.045, o), rShin: limb(0.06, 0.045, o),
-      lHand: sph(0.048, s), rHand: sph(0.048, s),
-      lElbow: sph(0.05, o), rElbow: sph(0.05, o),
-      lShoulder: sph(0.066, o), rShoulder: sph(0.066, o),
-      lKnee: sph(0.066, o), rKnee: sph(0.066, o),
-      lHipJ: sph(0.088, o), rHipJ: sph(0.088, o),
-      lShoe: new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.12, 6, 12), this.mats.accent),
-      rShoe: new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.12, 6, 12), this.mats.accent),
-    };
-    for (const m of Object.values(this.parts)) fig.add(m);
+    s.add(stool);
   }
 
   makeEffects() {
-    const glow = glowTexture();
-    this.aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: '#7b5cff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-    this.aura.scale.set(2.6, 3.4, 1);
-    this.aura.position.set(0, 0.1, -0.4);
+    const glow = radialTexture([[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,0.3)'], [1, 'rgba(255,255,255,0)']]);
+    this.aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: COLORS.signal, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.aura.scale.set(2.2, 3.0, 1);
     this.scene.add(this.aura);
 
-    this.halo = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.012, 8, 48), new THREE.MeshBasicMaterial({ color: '#ffd76a' }));
+    this.halo = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.008, 8, 64), new THREE.MeshBasicMaterial({ color: COLORS.signal }));
     this.halo.visible = false;
     this.scene.add(this.halo);
 
-    const tc = this.kind === 'coach' ? '#7fffe0' : '#3ef2d0';
     this.trails = {
-      lWr: new Trail(tc, 28, 0.035), rWr: new Trail(tc, 28, 0.035),
-      lAn: new Trail('#ff7ad9', 18, 0.04), rAn: new Trail('#ff7ad9', 18, 0.04),
+      lWr: new Trail(COLORS.signal, 24, 0.012), rWr: new Trail(COLORS.signal, 24, 0.012),
+      lAn: new Trail(COLORS.signal, 16, 0.014), rAn: new Trail(COLORS.signal, 16, 0.014),
     };
     for (const t of Object.values(this.trails)) { t.mesh.visible = false; this.scene.add(t.mesh); }
 
-    // star dust: a small pool of particles that burst from the hands on the beat
     const N = 120;
     const geo = new THREE.BufferGeometry();
     this.dust = { n: N, pos: new Float32Array(N * 3), vel: new Float32Array(N * 3), life: new Float32Array(N), next: 0 };
     geo.setAttribute('position', new THREE.BufferAttribute(this.dust.pos, 3));
-    this.dustPoints = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#fff2b0', size: 0.035, map: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.dustPoints = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#d9fbff', size: 0.03, map: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.dustPoints.frustumCulled = false;
     this.dustPoints.visible = false;
     this.scene.add(this.dustPoints);
   }
 
-  setPalette(pal) {
-    Object.assign(this.palette, pal);
-    this.mats.skin.color.set(this.palette.body);
-    this.mats.outfit.color.set(this.palette.outfit);
-    this.mats.hair.color.set(this.palette.hair);
-  }
-
+  // ---------- settings ----------
   setBuild(b) { this.build = BUILDS[b] ? b : 'classic'; }
+  setRimTint(hex) { this.tint = hex || null; this.applyRim(); }
+  setGold(on) { this.gold = !!on; this.applyRim(); }
 
-  /** Turn features on as Future You levels up. */
-  setLevel(level) {
-    this.level = level;
-    if (this.kind !== 'future') return;
-    const L = level;
-    this.trails.lWr.mesh.visible = this.trails.rWr.mesh.visible = L >= 2 && !this.reducedMotion;
-    this.mats.accent.emissiveIntensity = L >= 3 ? 1.4 : 0.0;
-    this.auraOn = true;
-    this.auraLevel = L >= 4 ? 0.32 : 0.12;
-    this.trails.lAn.mesh.visible = this.trails.rAn.mesh.visible = L >= 5 && !this.reducedMotion;
-    this.floor.material.uniforms.glow.value = L >= 6 ? 0.55 : 0.3;
-    this.halo.visible = L >= 7;
-    this.dustPoints.visible = L >= 8 && !this.reducedMotion;
-    const rim = L >= 9 ? '#ffd76a' : '#8ff7ff';
-    for (const m of Object.values(this.mats)) if (m.userData.rim) m.userData.rim.value.set(m === this.mats.accent ? this.palette.accent : rim);
-    this.mats.outfit.userData.rimStrength.value = 0.8 + L * 0.06;
-    if (this.bloomPass) this.bloomPass.strength = 0.55 + L * 0.04;
+  rimColor() {
+    if (this.gold || this.level >= 9) return COLORS.gold;
+    return this.tint || COLORS.signal;
   }
 
-  setReducedMotion(on) { this.reducedMotion = on; this.setLevel(this.level); if (on) Object.values(this.trails).forEach((t) => t.clear()); }
+  applyRim() {
+    const c = this.rimColor();
+    this.core.userData.rim.value.set(c);
+    this.halo.material.color.set(c);
+    this.aura.material.color.set(c);
+    for (const t of Object.values(this.trails)) t.mat.uniforms.color.value.set(c);
+    this.sole.userData.rim.value.set(c);
+    this.ghostMat.uniforms.color.value.set(this.ghostMode === 'future' || this.gold ? COLORS.gold : '#ffffff');
+  }
 
-  setSeated(on) { this.seated = on; this.stool.visible = on; }
+  /** Turn on more light as Future You levels up. More light, never a different person. */
+  setLevel(level) {
+    this.level = Math.max(1, Math.min(10, level));
+    const L = this.level;
+    const rm = this.reducedMotion;
+    this.trails.lWr.mesh.visible = this.trails.rWr.mesh.visible = L >= 2 && !rm;
+    this.sole.emissive = new THREE.Color(L >= 3 ? COLORS.signal : '#000000');
+    this.sole.emissiveIntensity = L >= 3 ? 0.9 : 0;
+    this.auraLevel = L >= 4 ? 0.16 : 0.0;
+    this.trails.lAn.mesh.visible = this.trails.rAn.mesh.visible = L >= 5 && !rm;
+    this.poolMat.opacity = L >= 6 ? 0.8 : 0.5;
+    this.halo.visible = L >= 7;
+    this.dustPoints.visible = L >= 8 && !rm;
+    this.baseRim = 1.0 + ((L - 1) / 9) * 0.6;
+    if (this.bloomPass) this.bloomPass.strength = 0.7 + L * 0.02;
+    this.applyRim();
+  }
+
+  setReducedMotion(on) {
+    this.reducedMotion = !!on;
+    this.setLevel(this.level);
+    if (on) Object.values(this.trails).forEach((t) => t.clear());
+  }
+
+  setSeated(on) { this.seated = !!on; this.stool.visible = this.seated; }
+
+  /** Where the dancer sits in the canvas: x, y as fractions of the canvas, h = share of height for a 2.4 m box. */
+  setFocus(f) { this.focus = { ...this.focus, ...f }; this.resize(); }
+
+  /** The guide: 'off', 'coach' (the move to follow) or 'future' (Month One You, gold, behind). */
+  setGhost(mode) {
+    this.ghostMode = mode;
+    this.ghost.group.visible = mode !== 'off';
+    this.applyRim();
+  }
+
+  /** How well you match: above 0.75 the guide fades and Future You's rim lifts, below 0.5 the guide shows clearly. */
+  lock(sim, { help = false } = {}) {
+    if (sim == null) { this.ghostTarget = 0.18; this.rimBoostTarget = 1; return; }
+    if (sim > 0.75) { this.ghostTarget = 0.08; this.rimBoostTarget = 1.4; }
+    else if (sim < 0.5) { this.ghostTarget = 0.35; this.rimBoostTarget = 1; }
+    else { this.ghostTarget = 0.18; this.rimBoostTarget = 1.15; }
+    if (help) this.ghostTarget = Math.max(this.ghostTarget, 0.4);
+  }
+  setGhostOpacity(o) { this.ghostTarget = o; }
+
+  pulseRim(amount = 0.4) { this.rimSpike = Math.max(this.rimSpike, amount); }
+  dolly() { if (!this.reducedMotion) this.zoomTarget = this.zoomTarget > 1.01 ? 1 : 1.03; }
+  spin() { if (!this.reducedMotion) this.spinT = 0; }
+
+  /** Results: today's ring, 0..1. */
+  setToday(progress, visible = true) {
+    this.today.visible = this.todayTrack.visible = visible;
+    this.todayMat.uniforms.progress.value = progress;
+    this.todayMat.uniforms.alpha.value = visible ? 1 : 0;
+  }
+
+  setSpotWide(on) { this.cone.scale.set(on ? 1.5 : 1, 1, on ? 1.5 : 1); this.pool.scale.setScalar(on ? 1.35 : 1); }
 
   resize() {
-    const el = this.canvas.parentElement || this.canvas;
-    const w = Math.max(10, el.clientWidth), h = Math.max(10, el.clientHeight);
+    const w = Math.max(10, this.canvas.clientWidth), h = Math.max(10, this.canvas.clientHeight);
     this.renderer.setSize(w, h, false);
     if (this.composer) this.composer.setSize(w, h);
     if (this.bloomPass) this.bloomPass.resolution.set(w / 2, h / 2);
+    this.w = w; this.h = h;
     const aspect = w / h;
-    this.camera.aspect = aspect;
-    // fit the dancer: a 2.5 m tall, 2.6 m wide box (the coach is framed tighter)
-    const t = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const H = this.kind === 'coach' ? 2.25 : 2.5, W = this.kind === 'coach' ? 1.7 : aspect < 0.8 ? 1.9 : 2.6;
-    const dist = Math.max(H / 2 / t, W / 2 / (t * aspect)) + 0.6;
-    this.camera.position.set(0, 0.15, dist);
-    this.camera.lookAt(0, 0.05, 0);
-    this.camera.updateProjectionMatrix();
+    const cam = this.camera;
+    cam.aspect = aspect;
+    const t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const boxH = 2.4, boxW = 1.9;
+    const f = this.focus;
+    const dist = Math.max(boxH / (f.h * 2 * t), boxW / (0.92 * 2 * t * aspect));
+    const cy = 0.22;
+    cam.position.set(0, cy - Math.tan(THREE.MathUtils.degToRad(2)) * dist, dist);
+    cam.lookAt(0, cy, 0);
+    cam.setViewOffset(w, h, (0.5 - f.x) * w, (0.5 - f.y) * h, w, h);
+    cam.updateProjectionMatrix();
   }
 
   /** Called on every beat with its strength (1 on bar starts). */
   beat(strength = 1) {
     this.beatPulse = strength;
-    if (this.dustPoints.visible && this.lastJoints) {
-      for (const k of ['lWr', 'rWr']) this.burst(this.lastJoints[k], 6);
-    }
+    this.ringT = 0;
+    if (this.dustPoints.visible && this.lastJoints) for (const k of ['lWr', 'rWr']) this.burst(this.lastJoints[k], 5);
   }
 
   burst(p, n) {
@@ -364,104 +512,89 @@ export class AvatarView {
     for (let i = 0; i < n; i++) {
       const k = d.next; d.next = (d.next + 1) % d.n;
       d.pos.set([p[0], p[1], p[2]], k * 3);
-      d.vel.set([(Math.random() - 0.5) * 0.9, Math.random() * 0.9, (Math.random() - 0.5) * 0.4], k * 3);
+      d.vel.set([(Math.random() - 0.5) * 0.8, Math.random() * 0.8, (Math.random() - 0.5) * 0.3], k * 3);
       d.life[k] = 1;
     }
   }
 
-  placeLimb(mesh, a, b) {
-    tmpA.set(a[0], a[1], a[2]);
-    tmpB.set(b[0], b[1], b[2]);
-    const len = tmpA.distanceTo(tmpB);
-    mesh.position.copy(tmpA);
-    tmpB.sub(tmpA).normalize();
-    mesh.quaternion.setFromUnitVectors(UP, tmpB);
-    const bd = BUILDS[this.build];
-    mesh.scale.set(bd.limb, len, bd.limb);
+  /** Screen position (CSS px inside the canvas) of a joint of Future You. */
+  project(name = 'head') {
+    const j = this.lastJoints?.[name];
+    if (!j) return null;
+    tmpA.set(j[0], j[1], j[2]).applyMatrix4(this.rig.group.matrixWorld).project(this.camera);
+    return { x: (tmpA.x * 0.5 + 0.5) * this.w, y: (-tmpA.y * 0.5 + 0.5) * this.h };
+  }
+  /** Screen position of a world point (for labels on the floor). */
+  projectPoint(x, y, z) {
+    tmpA.set(x, y, z).project(this.camera);
+    return { x: (tmpA.x * 0.5 + 0.5) * this.w, y: (-tmpA.y * 0.5 + 0.5) * this.h };
   }
 
-  /** Pose the figure from direction data and draw a frame. */
-  render(dirs, dt = 1 / 60) {
+  /** Pose Future You (and the guide) and draw a frame. */
+  render(dirs, dt = 1 / 60, { ghostDirs = null } = {}) {
     this.time += dt;
+    const seatY = FLOOR_Y + BODY.shin + 0.09;
     if (dirs) {
-      const j = jointsFromDirs(dirs, BODY, { seated: this.seated, seatY: this.floorY + BODY.shin + 0.06 });
+      const j = jointsFromDirs(dirs, BODY, { seated: this.seated, seatY });
       this.lastJoints = j;
-      this.pose(j, dirs);
+      poseRig(this.rig, j, dirs, this.build);
+      if (this.seated) this.stool.position.set(j.pelvis[0], FLOOR_Y + 0.44, j.pelvis[2] - 0.02);
+      this.shadow.position.set(j.pelvis[0], FLOOR_Y + 0.003, 0.04);
+      for (const k of ['lWr', 'rWr', 'lAn', 'rAn']) if (this.trails[k].mesh.visible) this.trails[k].push({ x: j[k][0], y: j[k][1], z: j[k][2] + 0.02 });
+      this.halo.position.set(j.head[0], j.head[1] + 0.17, j.head[2]);
+      this.aura.position.set(j.pelvis[0], j.pelvis[1] + 0.3, -0.45);
     }
-    this.animateEffects(dt);
+    if (this.ghost.group.visible) {
+      const gd = ghostDirs || dirs;
+      if (gd) {
+        const gj = jointsFromDirs(gd, BODY, { seated: this.seated, seatY });
+        poseRig(this.ghost, gj, gd, this.build);
+      }
+      if (this.ghostMode === 'future') { this.ghost.group.position.set(0.55, 0, -0.9); this.ghost.group.scale.setScalar(1.08); }
+      else { this.ghost.group.position.set(0, 0, -0.25); this.ghost.group.scale.setScalar(1); }
+    }
+    this.animate(dt);
     if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
   }
 
-  pose(j, d) {
-    const P = this.parts, bd = BUILDS[this.build];
-    const set = (m, p) => m.position.set(p[0], p[1], p[2]);
-    // torso frame from the shoulder line and spine
-    const up = new THREE.Vector3(...d.up).normalize();
-    const right = new THREE.Vector3(...d.right).normalize();
-    const fwd = new THREE.Vector3().crossVectors(right, up).normalize();
-    right.crossVectors(up, fwd).normalize();
-    tmpM.makeBasis(right, up, fwd);
-    const chestPos = new THREE.Vector3(...j.neck).addScaledVector(up, -0.19);
-    P.chest.position.copy(chestPos);
-    P.chest.quaternion.setFromRotationMatrix(tmpM);
-    P.chest.scale.set(1.3 * bd.torsoW, 1, 0.68 * bd.torsoD);
-    const waistPos = new THREE.Vector3(...j.pelvis).addScaledVector(up, 0.15);
-    P.waist.position.copy(waistPos);
-    P.waist.quaternion.setFromRotationMatrix(tmpM);
-    P.waist.scale.set(1.08 * bd.hip, 0.9, 0.78 * bd.torsoD);
-    if (this.shadow) this.shadow.position.set(j.pelvis[0], this.floorY + 0.002, 0.05);
-
-    this.placeLimb(P.neck, j.neck, j.head);
-    P.neck.scale.y *= 0.5;
-    set(P.head, j.head);
-    P.head.quaternion.setFromRotationMatrix(tmpM);
-    P.head.scale.set(0.95, 1.08, 1);
-    set(P.hair, j.head);
-    P.hair.position.addScaledVector(fwd, -0.014).addScaledVector(up, 0.02);
-    P.hair.quaternion.copy(P.head.quaternion);
-    set(P.visor, j.head);
-    P.visor.position.addScaledVector(up, 0.012).addScaledVector(fwd, 0.006);
-    P.visor.quaternion.copy(P.head.quaternion);
-
-    this.placeLimb(P.lUpper, j.lSh, j.lEl); this.placeLimb(P.rUpper, j.rSh, j.rEl);
-    this.placeLimb(P.lFore, j.lEl, j.lWr); this.placeLimb(P.rFore, j.rEl, j.rWr);
-    this.placeLimb(P.lThigh, j.lHip, j.lKn); this.placeLimb(P.rThigh, j.rHip, j.rKn);
-    this.placeLimb(P.lShin, j.lKn, j.lAn); this.placeLimb(P.rShin, j.rKn, j.rAn);
-    set(P.lHand, j.lWr); set(P.rHand, j.rWr);
-    set(P.lElbow, j.lEl); set(P.rElbow, j.rEl);
-    set(P.lShoulder, j.lSh); set(P.rShoulder, j.rSh);
-    set(P.lKnee, j.lKn); set(P.rKnee, j.rKn);
-    set(P.lHipJ, j.lHip); set(P.rHipJ, j.rHip);
-    for (const s of [P.lElbow, P.rElbow, P.lShoulder, P.rShoulder, P.lKnee, P.rKnee, P.lHand, P.rHand]) s.scale.setScalar(bd.limb);
-    for (const s of [P.lHipJ, P.rHipJ]) s.scale.setScalar(bd.hip);
-    for (const [shoe, an, kn] of [[P.lShoe, j.lAn, j.lKn], [P.rShoe, j.rAn, j.rKn]]) {
-      shoe.position.set(an[0], an[1] - 0.03, an[2] + 0.07);
-      // point the shoe forward, tilted a little with the shin
-      const shin = new THREE.Vector3(an[0] - kn[0], an[1] - kn[1], an[2] - kn[2]).normalize();
-      shoe.quaternion.setFromEuler(new THREE.Euler(Math.PI / 2 + Math.max(-0.6, Math.min(0.9, shin.z * 1.2)), 0, 0));
-    }
-    if (this.seated) this.stool.position.set(j.pelvis[0], this.floorY + 0.43, j.pelvis[2] - 0.02);
-
-    if (this.kind === 'future') {
-      for (const k of ['lWr', 'rWr', 'lAn', 'rAn']) {
-        if (this.trails[k].mesh.visible) this.trails[k].push({ x: j[k][0], y: j[k][1], z: j[k][2] + 0.02 });
-      }
-      this.halo.position.set(j.head[0], j.head[1] + 0.19, j.head[2]);
-      this.aura.position.set(j.pelvis[0], j.pelvis[1] + 0.25, -0.5);
-    }
-  }
-
-  animateEffects(dt) {
-    this.beatPulse = Math.max(0, this.beatPulse - dt * 2.2);
-    const u = this.floor.material.uniforms;
-    u.pulse.value = this.reducedMotion ? 0.0 : 1 - this.beatPulse;
-    if (this.reducedMotion) u.pulse.value = 1;
-    if (this.kind !== 'future') return;
-    const target = this.auraOn ? (this.auraLevel ?? 0.32) + (this.reducedMotion ? 0 : this.beatPulse * 0.2) : 0;
+  animate(dt) {
+    const rm = this.reducedMotion;
+    this.beatPulse = Math.max(0, this.beatPulse - dt * 2.4);
+    // rim: level, lock-in, short spikes on Perfect
+    this.rimBoost += (this.rimBoostTarget - this.rimBoost) * Math.min(1, dt * 4);
+    this.rimSpike = Math.max(0, this.rimSpike - dt * 2);
+    this.core.userData.rimStrength.value = this.baseRim * this.rimBoost + this.rimSpike;
+    this.sole.userData.rimStrength.value = this.core.userData.rimStrength.value;
+    // the guide's opacity eases
+    this.ghostOpacity += (this.ghostTarget - this.ghostOpacity) * Math.min(1, dt * 3);
+    this.ghostMat.uniforms.opacity.value = this.ghostMode === 'future' ? 0.13 : this.ghostOpacity;
+    this.ghostMat.uniforms.inner.value = this.ghostMode === 'future' ? 0.0 : 0.2;
+    // floor pulse, max 15% lift
+    this.poolMat.color.setScalar(1 + (rm ? 0 : this.beatPulse * 0.15));
+    // beat ring
+    if (!rm && this.ringT != null && this.ringT < 1) {
+      this.ringT += dt * 1.9;
+      const r = 0.3 + this.ringT * 1.3;
+      this.ring.scale.set(r, r, 1);
+      this.ringMat.opacity = 0.2 * (1 - this.ringT);
+    } else this.ringMat.opacity = 0;
+    // aura
+    const target = (this.auraLevel ?? 0) + (rm ? 0 : this.beatPulse * 0.08);
     this.aura.material.opacity += (target - this.aura.material.opacity) * Math.min(1, dt * 6);
-    this.aura.material.color.set(this.level >= 9 ? '#ffc861' : '#7b5cff');
-    if (this.halo.visible && !this.reducedMotion) this.halo.rotation.set(Math.PI / 2 + Math.sin(this.time) * 0.15, 0, this.time);
+    if (this.halo.visible && !rm) this.halo.rotation.set(Math.PI / 2 + Math.sin(this.time) * 0.12, 0, this.time);
     else this.halo.rotation.set(Math.PI / 2, 0, 0);
+    // level-up spin
+    if (this.spinT >= 0) {
+      this.spinT += dt / 0.9;
+      const e = Math.min(1, this.spinT);
+      this.rig.group.rotation.y = (e < 0.5 ? 2 * e * e : 1 - Math.pow(-2 * e + 2, 2) / 2) * Math.PI * 2;
+      if (this.spinT >= 1) { this.spinT = -1; this.rig.group.rotation.y = 0; }
+    }
+    // slow dolly on a new move
+    if (!rm) {
+      const z = this.zoom + (this.zoomTarget - this.zoom) * Math.min(1, dt * 0.8);
+      if (Math.abs(z - this.camera.zoom) > 1e-4) { this.zoom = z; this.camera.zoom = z; this.camera.updateProjectionMatrix(); }
+    }
     if (this.dustPoints.visible) {
       const d = this.dust;
       for (let i = 0; i < d.n; i++) {
@@ -475,4 +608,44 @@ export class AvatarView {
   }
 
   dispose() { this.ro.disconnect(); this.renderer.dispose(); }
+}
+
+/** Without WebGL: a glowing stick figure on a 2D canvas, same methods. */
+export class FlatView {
+  constructor(canvas) {
+    this.canvas = canvas; this.g = canvas.getContext('2d');
+    this.level = 1; this.seated = false; this.focus = { x: 0.5, y: 0.5, h: 0.8 }; this.tint = null; this.gold = false;
+    this.ghostMode = 'off';
+  }
+  setBuild() {} setReducedMotion() {} beat() {} pulseRim() {} dolly() {} spin() {} setToday() {} setSpotWide() {} lock() {} setGhostOpacity() {}
+  setRimTint(h) { this.tint = h; } setGold(o) { this.gold = o; } setLevel(l) { this.level = l; } setSeated(s) { this.seated = s; }
+  setFocus(f) { this.focus = { ...this.focus, ...f }; } setGhost(m) { this.ghostMode = m; }
+  project(name = 'head') { return this.lastP?.[name] || null; }
+  projectPoint() { return null; }
+  render(dirs, dt, { ghostDirs } = {}) {
+    const c = this.canvas, w = c.clientWidth, h = c.clientHeight;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const g = this.g;
+    g.fillStyle = COLORS.void; g.fillRect(0, 0, w, h);
+    const draw = (d, color, alpha) => {
+      if (!d) return null;
+      const j = jointsFromDirs(d, BODY, { seated: this.seated, seatY: -BODY.shin + 0.05 });
+      const k = (h * this.focus.h) / 2.4, cx = w * this.focus.x, cy = h * this.focus.y + 0.2 * k;
+      const P = (p) => [cx + p[0] * k, cy - (p[1] - 0.22) * k];
+      g.save(); g.globalAlpha = alpha; g.strokeStyle = color; g.lineWidth = Math.max(4, k * 0.07); g.lineCap = 'round';
+      g.shadowColor = color; g.shadowBlur = 18;
+      for (const [a, b] of [['pelvis', 'neck'], ['lSh', 'rSh'], ['lSh', 'lEl'], ['lEl', 'lWr'], ['rSh', 'rEl'], ['rEl', 'rWr'], ['lHip', 'rHip'], ['lHip', 'lKn'], ['lKn', 'lAn'], ['rHip', 'rKn'], ['rKn', 'rAn']]) {
+        const p = P(j[a]), q = P(j[b]); g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
+      }
+      const hd = P(j.head); g.beginPath(); g.arc(hd[0], hd[1], k * 0.1, 0, Math.PI * 2); g.stroke();
+      g.restore();
+      return Object.fromEntries(Object.entries(j).map(([n, p]) => { const q = P(p); return [n, { x: q[0], y: q[1] }]; }));
+    };
+    if (this.ghostMode === 'coach') draw(ghostDirs, '#ffffff', 0.25);
+    this.lastP = draw(dirs, this.gold || this.level >= 9 ? COLORS.gold : this.tint || COLORS.signal, 1);
+  }
+}
+
+export function createAvatar(canvas, opts) {
+  try { return new AvatarView(canvas, opts); } catch (e) { console.info('WebGL unavailable, using 2D', e); return new FlatView(canvas); }
 }

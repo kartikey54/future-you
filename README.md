@@ -25,11 +25,13 @@ It is a game about showing up. Future You levels up from the days you dance, not
 ## Try it in 30 seconds
 
 1. Open https://kartikey54.github.io/future-you/ on a laptop or phone.
-2. Pick the One-Minute Taster and press **Start with my camera**.
-3. Step back until your hands and hips are in view. Future You starts copying you right away. Wave at it.
-4. Raise a hand above your head to start, and follow the coach.
+2. Pick the One-Minute Taster and press **Start**.
+3. Step back until the five dots on the outline light up. Future You starts copying you right away. Wave at it.
+4. Hold still for a moment (or raise a hand) and the dance starts by itself. Follow the faint guide behind Future You and the move pictures along the bottom.
 
-No camera, or not in the mood? Press **Just watch first** and Future You dances along with the coach.
+No camera, or not in the mood? Press **Just watch** and Future You dances on its own.
+
+Next time, if you allowed the camera, just open the page and step back. The dance starts with no clicks.
 
 ## What is in it
 
@@ -39,7 +41,8 @@ No camera, or not in the mood? Press **Just watch first** and Future You dances 
 - **A fair match score.** The score compares the angle of each limb with the coach's. Limbs that move in a move count more, and a body that stays still while the coach moves gets little credit. The app learns your reaction lag (up to three quarters of a second), so following a little behind is not punished. Feedback words are kind: Perfect, Great, Good, Keep going.
 - **Levels and streaks.** Ten levels, from Day One You to Month One You. Each one unlocks something you can see. A day counts after 45 seconds of dancing. With the camera on, that is automatic. With it off, the app asks if you danced along, and trusts you. Your streak and level are stored only in your browser.
 - **Habit helpers.** The results card shows your last 14 days as dots, and **Remind me daily** saves a calendar reminder (an .ics file made on your device).
-- **Hands-free start.** Raise a hand above your head and the dance begins, so you never have to walk back to the keyboard.
+- **Hands-free.** The dance starts when you are in the picture (or raise a hand). Step out and the music loops quietly until you come back, then counts you back in.
+- **Picks a working camera.** Some laptops list a built-in camera that only sends black frames. Future You looks at a few tiny frames from each camera, skips one that shows nothing, says so ("Using EMEET SmartCam. FaceTime HD Camera showed no picture."), and remembers the one that works. Pick another camera any time from the chip on the camera picture or in Settings.
 - **Make it yours.** Choose a build (Classic, Strong or Soft). Press **Match my colours** to dress Future You in your outfit colours, taken from one camera frame on your device and then forgotten.
 
 ![On a phone: the intro, a dance in watch mode, and the results card](docs/phone.jpg)
@@ -51,7 +54,7 @@ No camera, or not in the mood? Press **Just watch first** and Future You dances 
 - **Captions** for every move and tip, plus **voice cues** (both can be turned off).
 - **Reduced motion:** no trails, sparkles or pulses. It follows your system setting until you change it in Settings.
 - **Shy mode** blurs your camera picture, for when you do not want to look at yourself.
-- Keyboard: Space pauses, M mutes the music, Esc closes settings. Settings is a dialog that keeps focus inside while open.
+- Keyboard: Space or K pauses, M mutes, C opens the camera picker, G shows or hides the guide, Esc closes a sheet, ? lists the keys. Sheets keep focus inside while open.
 - Screen readers hear every move name through a live region, even with captions off.
 - Works on phones: the layout stacks, and the camera uses the front lens.
 
@@ -100,7 +103,7 @@ There is no build step and no server. It is static files.
 git clone https://github.com/kartikey54/future-you && cd future-you
 node e2e/serve.mjs 8741         # or any static server, then open http://localhost:8741
 npm install                     # only for the tests
-npm test                        # 15 unit tests
+npm test                        # unit tests, including camera checks and a no-dash copy test
 ```
 
 ## How we tested
@@ -130,8 +133,11 @@ The rendered performer (`e2e/synth.html`) is our own 3D figure dancing the routi
 ```bash
 node e2e/make-synth.mjs --out synthetic.mjpeg                 # render the stand-in performer
 node e2e/make-synth.mjs --qs follow=0 --out still.mjpeg       # the same, standing still
-node e2e/playtest.mjs --gpu 1 --clip synthetic.mjpeg --flags handsfree --seconds 5 --finish 1
+node e2e/serve.mjs 8741 &
+node e2e/playtest.mjs --clip synthetic.mjpeg --out shots      # every screen, desktop and phone
 ```
+
+It walks every screen (home, settings, setup, count-in, play, pause, away, results, progress, the zero-click second visit, a dead built-in camera listed first, a blocked camera, phone and landscape), saves a screenshot of each, and fails on any em-dash or en-dash on screen, any technical word, any console error or any request to another site. `--only first,deadcam,phone,denied,landscape` runs a part.
 
 We also test with a public-domain (CC0) clip of a real dancer from Wikimedia Commons ("Dance of Muralis"), cropped to one dancer and blurred by shy mode in anything we show. The clips are not in this repo.
 
