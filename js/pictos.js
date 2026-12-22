@@ -148,14 +148,15 @@ export class Strip {
     const slide = idx < segs.length - 1 ? k * k * (3 - 2 * k) : 0;
     const pos = idx + slide;
     const phone = w < 600;
-    const tile = Math.max(36, Math.floor((h - 46) / 1.2));
-    const pitch = tile + (phone ? 64 : 76);
-    const cx = phone ? w * 0.36 : w * 0.5;
-    const labelY = h - 12;
     const font = (px, wt) => `${wt} ${px}px Archivo, system-ui, sans-serif`;
-    for (let i = Math.max(0, idx - 2); i < segs.length; i++) {
+    const beatsToNext = Math.max(0, Math.ceil(cur.end - Math.max(beat, cur.start) - 1e-6));
+    if (phone) { this.pair(g, w, h, segs, idx, into, segLen, beatsToNext, seated, dpr, font); return; }
+    const tile = Math.max(36, Math.floor((h - 46) / 1.2));
+    const pitch = tile + 76;
+    const cx = w * 0.5;
+    const labelY = h - 12;
+    for (let i = Math.max(0, idx - 1); i < segs.length; i++) {
       const d = i - pos;
-      if (phone && (d < -1 || d > 1.6)) continue; // phone: current and next only
       const x = cx + d * pitch;
       if (x < -pitch || x > w + pitch) continue;
       const seg = segs[i];
@@ -192,6 +193,47 @@ export class Strip {
       const maxW = pitch - 8;
       while (g.measureText(label).width > maxW && label.length > 3) label = label.slice(0, -2) + '\u2026';
       g.fillText(label, x, labelY);
+      if (i === idx + 1 && beat >= 0 && slide < 0.05) {
+        g.font = font(11, 700); g.fillStyle = 'rgba(246,245,250,0.7)';
+        g.fillText(`NEXT IN ${beatsToNext}`, x, y0 - 8);
+      }
+    }
+    g.globalAlpha = 1;
+    g.textAlign = 'start';
+  }
+  /** Phone: the current move and the next one, side by side and centred. Nothing slides off the edge. */
+  pair(g, w, h, segs, idx, into, segLen, beatsToNext, seated, dpr, font) {
+    const s = Math.max(36, Math.min(64, h - 50));
+    const gap = 28;
+    const cx = w / 2;
+    const bottom = h - 30;
+    const items = [[segs[idx], cx - gap / 2 - s / 2, true], [segs[idx + 1], cx + gap / 2 + s / 2, false]];
+    for (const [seg, x, active] of items) {
+      if (!seg) continue;
+      const gold = !!seg.gold;
+      const x0 = x - s / 2, y0 = bottom - s;
+      g.globalAlpha = active ? 1 : 0.7;
+      roundRect(g, x0, y0, s, s, 12);
+      g.fillStyle = active ? (gold ? 'rgba(255,194,74,0.14)' : 'rgba(79,240,255,0.12)') : 'rgba(246,245,250,0.05)';
+      g.fill();
+      g.lineWidth = active ? 2 : 1;
+      g.strokeStyle = gold ? GOLD : active ? SIGNAL : 'rgba(246,245,250,0.18)';
+      if (active) { g.shadowColor = gold ? GOLD : SIGNAL; g.shadowBlur = 12; }
+      g.stroke(); g.shadowBlur = 0;
+      const ps = s * 0.82;
+      g.drawImage(pictoImage(seg.moveId, { size: Math.round(s), color: gold ? GOLD : INK, seated, dpr }), x - ps / 2, y0 + (s - ps) / 2, ps, ps);
+      if (active && into >= 0) {
+        g.fillStyle = gold ? GOLD : SIGNAL;
+        roundRect(g, x0 + 8, bottom - 7, Math.max(2, (s - 16) * Math.max(0, Math.min(1, into / segLen))), 3, 1.5); g.fill();
+      }
+      g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+      g.font = font(active ? 13 : 12, active ? 750 : 600);
+      g.fillStyle = gold ? GOLD : INK;
+      let label = seg.move.name;
+      while (g.measureText(label).width > w / 2 - 20 && label.length > 3) label = label.slice(0, -2) + '\u2026';
+      g.fillText(label, x, h - 10);
+      g.font = font(10, 700); g.fillStyle = 'rgba(246,245,250,0.7)';
+      g.fillText(active ? 'NOW' : into >= 0 ? `NEXT IN ${beatsToNext}` : 'NEXT', x, y0 - 6);
     }
     g.globalAlpha = 1;
     g.textAlign = 'start';

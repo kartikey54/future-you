@@ -35,10 +35,11 @@
   <a class="skip" href="#btn-start">Skip to start</a>
 
   <!-- boot -->
-  <div class="boot" id="boot" aria-hidden="true">
+  <div class="boot" id="boot">
     <svg class="glyph" viewBox="0 0 32 32"><circle cx="16" cy="7.5" r="3.6"/><path d="M16 13v8.5M16 21.5l-5 8M16 21.5l5 8M16 14.5L8.5 7M16 14.5L23.5 7"/></svg>
     <i class="bootline"><b id="bootline"></b></i>
     <span class="bootword" id="bootword">Loading moves</span>
+    <div class="bootslow" id="bootslow"><span>Still loading.</span><a class="textbtn strong" id="boot-retry" href="./">Retry</a></div>
   </div>
   <div class="boot-error" id="boot-error" hidden role="alert">
     <h1 data-headline="boot-error" tabindex="-1">Couldn't load</h1>
@@ -53,12 +54,13 @@
     </div>
     <div class="playinfo" id="playinfo" aria-live="off"><span id="pi-dance"></span><span class="dot" aria-hidden="true">·</span><span id="pi-left"></span></div>
     <div class="tb-right">
-      <button class="lvl-chip" id="lvl-chip" hidden aria-label="Progress">
+      <button class="lvl-chip" id="lvl-chip" hidden aria-label="Progress" title="Your progress">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle class="trk" cx="12" cy="12" r="9.5"/><circle class="arc" id="lvl-arc" cx="12" cy="12" r="9.5" pathLength="100"/></svg>
         <span id="lvl-day"></span>
       </button>
-      <button class="icon-btn" id="btn-camoff" hidden aria-label="Turn camera off for this visit">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h3l1.5-2h6l1.5 2h3A1.5 1.5 0 0 1 21 7.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.5" r="3.5"/></svg>
+      <button class="live-chip" id="btn-camoff" hidden aria-label="Camera is on. Turn it off" title="Turn camera off">
+        <i class="live-dot" aria-hidden="true"></i><span>Camera on</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>
       </button>
       <button class="icon-btn" id="btn-pause" aria-label="Pause" title="Pause (Space)">
         <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>
@@ -78,11 +80,6 @@
       <canvas id="overlay" aria-hidden="true"></canvas>
       <div class="vignette" aria-hidden="true"></div>
 
-      <div class="setup-foot">
-        <span class="raise"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M12 9v7M12 16l-3 5M12 16l3 5M12 10.5l-4 3M12 10.5l4.5-6.5"/></svg>Raise a hand to start</span>
-        <button class="btn secondary" id="start-anyway">Start anyway</button>
-      </div>
-
       <button class="cam-chip" id="cam-chip" aria-haspopup="listbox" aria-expanded="false" aria-controls="cam-pop">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h3l1.5-2h6l1.5 2h3A1.5 1.5 0 0 1 21 7.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.5" r="3.5"/></svg>
         <span id="cam-name">Camera</span>
@@ -95,6 +92,7 @@
 
     <div class="setup-hud" id="setup-hud">
       <div class="setup-arrow" id="setup-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+      <svg class="raise-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.2"/><path d="M12 9v7M12 16l-3.5 5.5M12 16l3.5 5.5M12 10.5l-4.5 3.5M12 10.5l4-7"/></svg>
       <p class="setup-say" id="status-line" role="status">Getting ready</p>
       <div class="found" id="status">
         <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="trk" cx="18" cy="18" r="14"/><circle class="arc" id="ready-arc" cx="18" cy="18" r="14" pathLength="100"/></svg>
@@ -102,6 +100,7 @@
         <span id="found-n">0 of 5 found</span>
       </div>
       <small class="setup-sub" id="status-sub"></small>
+      <button class="textbtn quiet-link" id="start-anyway">Start anyway</button>
     </div>
 
     <div class="countin" id="countin" aria-hidden="true">
@@ -115,6 +114,7 @@
       <div class="sync" id="sync" role="meter" aria-label="Sync" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
         <span>Sync</span>
         <div class="sync-track"><i id="sync-fill"></i><b id="sync-best" hidden></b></div>
+        <span class="grade-slot" id="grade-slot" aria-hidden="true"></span>
       </div>
     </div>
 
@@ -129,7 +129,7 @@
     <div class="floor-label" id="floor-label" aria-hidden="true">You in 30 days</div>
 
     <div class="levelup" id="levelup" aria-hidden="true">
-      <span class="label" id="lu-level"></span>
+      <span class="label" id="lu-level">Level up</span>
       <strong id="lu-name"></strong>
       <span class="lu-new" id="lu-new"></span>
     </div>
@@ -149,6 +149,7 @@
         <button class="textbtn" id="btn-watch">Just watch</button>
       </div>
       <button class="comfort-link" id="btn-comfort"><span id="comfort-now">Standing moves</span><span class="chg">Change</span></button>
+      <p class="disclaimer">For fun, not medical advice. Move within what feels good.</p>
     </div>
     <div class="home-back" id="home-back" hidden>
       <h1 id="back-title" tabindex="-1" data-headline="home">Welcome back.</h1>
@@ -158,15 +159,20 @@
         <p class="bl-next" id="back-sub"></p>
       </div>
       <div class="actions">
-        <button class="btn primary big" id="btn-continue"></button>
+        <button class="btn primary big two" id="btn-continue"><span class="b1" id="cont-1">Start</span><span class="b2" id="cont-2"></span></button>
       </div>
       <p class="hint" id="back-hint"></p>
+      <div class="auto-ask" id="auto-ask" hidden>
+        <span>Open the camera when you visit?</span>
+        <button class="textbtn strong" id="btn-auto-yes">Yes</button>
+        <button class="textbtn" id="btn-auto-no">No</button>
+      </div>
       <div class="links">
         <button class="textbtn" id="btn-change">Change dance</button>
         <button class="textbtn" id="btn-watch2">Just watch</button>
       </div>
+      <p class="disclaimer">For fun, not medical advice. Move within what feels good.</p>
     </div>
-    <p class="disclaimer">For fun, not medical advice. Move within what feels good.</p>
   </section>
 
   <!-- camera primer -->
@@ -190,6 +196,7 @@
       <button class="btn primary" id="btn-resume">Keep dancing</button>
       <div class="links">
         <button class="textbtn" id="btn-restart">Restart</button>
+        <button class="textbtn" id="btn-nocam" hidden>Dance without camera</button>
         <button class="textbtn" id="btn-end">End</button>
       </div>
     </div>
@@ -202,26 +209,35 @@
 
   <!-- results -->
   <section class="sheet side results" id="results" role="region" aria-labelledby="results-title" hidden>
-    <h2 id="results-title" tabindex="-1" data-headline="results"></h2>
-    <p class="support" id="results-sub"></p>
-    <div class="ask" id="results-ask" hidden>
-      <button class="btn primary" id="btn-count">Yes, count it</button>
-      <button class="textbtn" id="btn-nocount">Not today</button>
-    </div>
-    <div class="hero" id="hero">
-      <span class="label" id="hero-word">Sync</span>
-      <div class="hero-stat"><strong id="hero-num"></strong></div>
+    <div class="res-top">
+      <h2 id="results-title" tabindex="-1" data-headline="results"></h2>
+      <p class="support" id="results-sub"></p>
+      <div class="ask" id="results-ask" hidden>
+        <button class="btn primary" id="btn-count">Yes, count it</button>
+        <button class="textbtn" id="btn-nocount">Not today</button>
+      </div>
+      <div class="stats" id="hero">
+        <div class="stat main"><span class="label" id="hero-word">Sync</span><strong id="hero-num"></strong></div>
+        <div class="stat" id="stat-tricky"><span class="label">Trickiest</span><b id="stat-tricky-v"></b></div>
+        <div class="stat" id="stat-time"><span class="label">Danced</span><b id="stat-time-v"></b></div>
+      </div>
       <p class="hero-note" id="hero-note"></p>
+      <p class="quiet" id="quiet"></p>
+      <p class="note" id="lag-note" hidden>You follow about half a beat behind. That's normal.</p>
+      <div class="moves" id="res-moves" hidden>
+        <h3>Each move</h3>
+        <ol class="move-bars" id="move-bars"></ol>
+      </div>
     </div>
-    <p class="quiet" id="quiet"></p>
-    <p class="note" id="lag-note" hidden>You follow about half a beat behind. That's normal.</p>
-    <div class="actions">
-      <button class="btn primary" id="btn-again">Again</button>
-      <button class="btn secondary" id="btn-practice" hidden><img id="practice-img" alt="" /><span id="practice-text"></span></button>
-    </div>
-    <div class="links res-links">
-      <button class="textbtn" id="btn-another">Another dance</button>
-      <button class="textbtn" id="btn-see-progress">See progress</button>
+    <div class="res-bottom">
+      <div class="actions">
+        <button class="btn primary" id="btn-again">Again</button>
+        <button class="btn secondary" id="btn-practice" hidden><img id="practice-img" alt="" /><span id="practice-text"></span></button>
+      </div>
+      <div class="links res-links">
+        <button class="textbtn" id="btn-another">Another dance</button>
+        <button class="textbtn" id="btn-see-progress">See progress</button>
+      </div>
     </div>
   </section>
 
@@ -294,7 +310,7 @@
         </div>
       </div>
       <label class="row"><span>Shy mode</span><input type="checkbox" class="switch" id="s-shy" /></label>
-      <label class="row"><span>Show my outline</span><input type="checkbox" class="switch" id="s-guide" /></label>
+      <label class="row"><span>Show fix hints</span><input type="checkbox" class="switch" id="s-guide" /></label>
     </div>
     <div class="group">
       <h3>Camera</h3>

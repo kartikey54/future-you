@@ -13,7 +13,7 @@ export const FRAMING = {
   minHeight: 0.35, // body under this share of frame height: come closer
   offCentre: 0.2,
   darkLuma: 45,
-  readyMs: 1500,
+  readyMs: 3000, // holding still also starts, a little slower than a raised hand
   raiseMs: 500,
   switchFrames: 30,
 };
@@ -165,7 +165,7 @@ export const STATUS_TEXT = {
   closer: 'Come a bit closer',
   left: 'Move left',
   right: 'Move right',
-  ready: 'Perfect. Hold still.',
+  ready: 'Raise a hand to start',
   hold: 'Hold still',
 };
 

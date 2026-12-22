@@ -101,13 +101,13 @@ test('presence: the status line picks the first problem', () => {
   assert.equal(statusFor(b()), 'ready');
 });
 
-test('presence: the ready ring fills over 1.5 s and drains, never snaps', () => {
+test('presence: the ready ring fills over 3 s and drains, never snaps', () => {
   const p = new Presence();
   const pose = [{ image: body() }];
   let t = 0;
-  for (; t <= 2500; t += 100) p.update(pose, t);
+  for (; t <= 4000; t += 100) p.update(pose, t);
   assert.equal(p.ready, 1);
   p.update([], t); p.update([], t + 200);
   assert.ok(p.ready < 1 && p.ready > 0.5, `drains gently (${p.ready})`);
-  assert.ok(FRAMING.readyMs === 1500);
+  assert.ok(FRAMING.readyMs === 3000);
 });

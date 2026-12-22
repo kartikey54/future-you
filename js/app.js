@@ -25,7 +25,7 @@ const fmtLeft = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s /
 
 // ---------------- settings and memory ----------------
 const systemReduced = matchMedia('(prefers-reduced-motion: reduce)');
-const DEFAULTS = { captions: true, voice: true, reducedChoice: null, volume: 0.8, shy: false, guide: true, build: 'classic', tint: null, routine: 'taster', comfort: 'standing', openOnLaunch: true, fixedPace: false };
+const DEFAULTS = { captions: true, voice: true, reducedChoice: null, volume: 0.8, shy: false, guide: true, build: 'classic', tint: null, routine: 'taster', comfort: 'standing', openOnLaunch: false, autoAsked: false, fixedPace: false };
 function loadSettings() {
   let s = store.get('fy.settings', null);
   if (!s) {
@@ -220,9 +220,16 @@ function frameStage() {
   const phone = isPhone();
   const sc = flow.screen;
   let f;
-  if (sc === 'home') f = phone ? { x: 0.5, y: 0.235, h: 0.34 } : { x: 0.66, y: 0.53, h: 0.74 };
-  else if (sc === 'results' || sc === 'progress') {
-    const sheetW = Math.min(420, innerWidth);
+  if (sc === 'home') {
+    if (phone) {
+      // Future You fills the space between the top bar and the content
+      const box = !$('home-back').hidden ? $('home-back') : $('home-first');
+      const top = box.getBoundingClientRect().top || innerHeight * 0.45;
+      const a0 = 60, a1 = Math.max(a0 + 120, top - 6);
+      f = { x: 0.5, y: (a0 + a1) / 2 / innerHeight, h: Math.max(0.2, ((a1 - a0) / innerHeight) * 0.94) };
+    } else f = { x: 0.68, y: 0.54, h: 0.76 };
+  } else if (sc === 'results' || sc === 'progress') {
+    const sheetW = Math.min(sc === 'results' ? $('results').offsetWidth || 420 : 420, innerWidth);
     if (phone) {
       // fit Future You between the top bar (or the level up title) and the sheet
       const box = $(sc);
@@ -239,7 +246,9 @@ function frameStage() {
     const hud = parseFloat(css.getPropertyValue('--hud')) || 136;
     const stripH = sc === 'setup' ? 0 : parseFloat(css.getPropertyValue('--strip')) || 132;
     const base = Math.max(r.top, top);
-    const setupHud = phone && app.camera ? 150 : 16; // phone setup: the instruction sits on this half
+    // setup: the instruction sits at the top of this half, Future You stands under it
+    const sh = $('setup-hud').getBoundingClientRect();
+    const setupHud = sh.height ? Math.max(16, sh.bottom - base + 8) : 16;
     const a0 = base + (sc === 'setup' ? setupHud : r.top >= top ? hud - 8 : hud);
     const a1 = innerHeight - stripH - 10;
     const y = ((a0 + a1) / 2 - r.top) / Math.max(1, r.height);
@@ -273,20 +282,21 @@ function onScreen(to, from) {
 
 // ---------------- home ----------------
 const TILE = {
-  taster: { name: 'Taster', word: 'Easy' },
-  sunrise: { name: 'Sunrise Walk', word: 'Easy, steady' },
-  neon: { name: 'Neon Groove', word: 'Higher energy' },
+  taster: { name: 'Taster', word: 'Easy', move: 'stepTouch', energy: 1 },
+  sunrise: { name: 'Sunrise Walk', word: 'Steady', move: 'reachUp', energy: 2 },
+  neon: { name: 'Neon Groove', word: 'Higher energy', move: 'skyPunch', energy: 3 },
 };
 function buildTiles() {
   const box = $('tiles');
   const order = [...ROUTINES].sort((a, b) => routineSeconds(a) - routineSeconds(b));
   for (const r of order) {
     const mins = Math.max(1, Math.round(routineSeconds(r) / 60));
-    const t = TILE[r.id] || { name: r.name, word: '' };
+    const t = TILE[r.id] || { name: r.name, word: '', move: 'march', energy: 1 };
     const b = document.createElement('button');
     b.className = 'tile'; b.setAttribute('role', 'radio'); b.dataset.id = r.id;
     b.setAttribute('aria-label', `${t.name}, ${mins} minute${mins === 1 ? '' : 's'}, ${t.word}`);
-    b.innerHTML = `<span class="big">${mins} min</span><span class="name">${t.name}</span><span class="word">${t.word}</span>`;
+    const bars = [1, 2, 3].map((i) => `<i class="${i <= t.energy ? 'on' : ''}"></i>`).join('');
+    b.innerHTML = `<span class="tile-top"><img class="tile-pic" alt="" src="${pictoURL(t.move, { size: 96, color: '#F6F5FA' })}" /><span class="energy" title="Energy">${bars}</span></span><span class="big">${mins} min</span><span class="name">${t.name}</span><span class="word">${t.word}</span>`;
     b.addEventListener('click', () => pickRoutine(r.id, true));
     box.appendChild(b);
   }
@@ -331,10 +341,14 @@ function enterHome() {
     if (last?.comfort) settings.comfort = last.comfort;
     settings.routine = r.id;
     const today = prog.days.includes(progress.dayKey(new Date()));
-    $('back-title').textContent = today ? "Today's done. Go again?" : 'Welcome back.';
+    $('back-title').textContent = today ? 'Today counts.' : 'Welcome back.';
     renderLevelCard();
-    $('btn-continue').textContent = `Continue: ${(TILE[r.id] || r).name}`;
-    $('back-hint').textContent = suggestion(r.id);
+    const mins = Math.max(1, Math.round(routineSeconds(r) / 60));
+    $('cont-1').textContent = today ? 'Go again' : 'Start';
+    $('cont-2').textContent = `${(TILE[r.id] || r).name} · ${mins} min`;
+    $('btn-continue').setAttribute('aria-label', `${$('cont-1').textContent}: ${$('cont-2').textContent}`);
+    $('back-hint').textContent = app.camera ? 'Step back into view to start' : suggestion(r.id);
+    $('auto-ask').hidden = settings.autoAsked || !cam.loadSaved()?.used;
     applySettings();
     maybeZeroClick();
   }
@@ -368,7 +382,7 @@ function suggestion(id) {
 // zero click: a returning dancer with camera permission just steps back
 async function maybeZeroClick() {
   const saved = cam.loadSaved();
-  if (!saved?.used || !settings.openOnLaunch || app.camOffThisVisit || app.camera || app.zeroTried) return;
+  if (!saved?.used || !settings.autoAsked || !settings.openOnLaunch || app.camOffThisVisit || app.camera || app.zeroTried) return;
   if ((await cam.permissionState()) !== 'granted') return;
   app.zeroTried = true;
   try {
@@ -376,8 +390,7 @@ async function maybeZeroClick() {
   } catch { return; }
   if (!flow.is('home')) return;
   $('btn-camoff').hidden = false;
-  if (!$('back-hint').textContent) $('back-hint').textContent = 'Or just step back';
-  if (tip('zeroClick')) toast('Camera opens on launch now. Change in Settings.');
+  $('back-hint').textContent = 'Step back into view to start';
 }
 
 // ---------------- camera ----------------
@@ -649,9 +662,13 @@ function setupTick(now) {
   else {
     const waitLong = loading && now - app.setupAt > 6000;
     setStatus(loading ? 'Getting ready' : (STATUS_TEXT[st] || STATUS_TEXT.loading), st === 'dark' || st === 'backlit');
-    $('status-sub').textContent = waitLong ? 'First visit takes a few seconds' : '';
+    $('status-sub').textContent = waitLong ? 'First visit takes a few seconds' : st === 'ready' ? 'or hold still' : '';
   }
-  $('ready-arc').style.strokeDashoffset = String(100 - (loading ? 0 : P.ready) * 100);
+  // once you are found, the headline asks for the gesture and the ring tracks it
+  const raise = P.raiseSince != null ? Math.min(1, (now - P.raiseSince) / 500) : 0;
+  const isReady = !loading && st === 'ready';
+  if (hud.classList.contains('is-ready') !== isReady) { hud.classList.toggle('is-ready', isReady); requestAnimationFrame(frameStage); }
+  $('ready-arc').style.strokeDashoffset = String(100 - (loading ? 0 : Math.max(P.ready, raise)) * 100);
   // never start while the camera picker or a sheet is open
   if (!loading && !app.camDead && !openSheet && $('cam-pop').hidden && (P.ready >= 1 || P.raised)) beginDance();
 }
@@ -670,7 +687,7 @@ async function beginDance(routine = null) {
     app.practice = r.id === 'practice';
     app.timeline = buildTimeline(r, { lowImpact: S.low });
     app.keeper.reset(); app.matcher.reset();
-    Object.assign(app, { lastBeat: -99, lastSeg: -1, announced: -1, syncHist: [], phraseSims: [], segSims: [], segAvgs: [], fireRun: 0, goldCount: 0, gradedBeats: 0, easier: false, armsOnly: false, lowRun: 0, helpGhost: false, phraseGrades: [], awayAt: 0, said: {} });
+    Object.assign(app, { lastBeat: -99, lastSeg: -1, announced: -1, syncHist: [], phraseSims: [], phraseOff: [], fix: null, limbErr: null, segSims: [], segAvgs: [], fireRun: 0, goldCount: 0, gradedBeats: 0, easier: false, armsOnly: false, lowRun: 0, helpGhost: false, phraseGrades: [], awayAt: 0, said: {} });
     app.countEnd = (app.timeline.countIn * 60) / app.timeline.bpm;
     app.countDigits = 4;
     app.scoreFrom = app.countEnd;
@@ -705,10 +722,12 @@ function setFirstUp(label, seg) {
 function stopTimers() { clearTimeout(app.revealTimer); clearTimeout(app.idleTimer); (app.revealTimers || []).forEach(clearTimeout); app.revealTimers = []; }
 
 function tickClock(t, tl) {
+  // the clock counts dance time only, so it holds still through the count-in
   const spb = 60 / tl.bpm;
-  const total = (tl.totalBeats + tl.countIn) * spb;
-  $('topline').style.width = `${Math.min(100, (t / total) * 100)}%`;
-  const left = fmtLeft(total - t);
+  const dance = tl.totalBeats * spb;
+  const into = Math.max(0, t - tl.countIn * spb);
+  $('topline').style.width = `${Math.min(100, (into / dance) * 100)}%`;
+  const left = fmtLeft(dance - into);
   if ($('pi-left').textContent !== left) $('pi-left').textContent = left;
 }
 
@@ -757,16 +776,15 @@ const GRADE = [
 const gradeOf = (sim) => GRADE.find((g) => sim >= g.min) || null;
 
 function showGrade(g, gold) {
-  const p = view.project('head');
-  if (!p) return;
-  const rect = $('future').getBoundingClientRect();
-  const el = document.createElement('div');
+  // the grade lands next to the sync bar, where the eye already is
+  const slot = $('grade-slot');
+  slot.innerHTML = '';
+  const el = document.createElement('span');
   el.className = `grade ${g.tone}`;
   el.innerHTML = `${g.icon}<span>${g.word}${gold ? ' · Gold' : ''}</span>`;
-  el.style.left = `${rect.left + p.x}px`;
-  el.style.top = `${rect.top + p.y - 40}px`;
-  $('grades').appendChild(el);
-  setTimeout(() => el.remove(), 800);
+  slot.appendChild(el);
+  clearTimeout(app.gradeTimer);
+  app.gradeTimer = setTimeout(() => el.remove(), 1400);
   if (g.tone === 'perfect') view.pulseRim(0.4);
   const now = performance.now();
   if ((g.tone === 'perfect' || g.tone === 'great') && now - (app.gradeSaidAt || 0) > 4000) { app.gradeSaidAt = now; announce(g.word); }
@@ -815,6 +833,9 @@ function playTick(t, now) {
       sim = app.matcher.match(app.userDirs, (tt) => dirsFromSpec(coachSpecAt(tl, tt, { seated: S.seated })), t, { seated: S.seated, weights: w });
       app.stats.lastSim = sim;
       app.phraseSims.push(sim); app.segSims.push(sim);
+      const coach = dirsFromSpec(coachSpecAt(tl, t - app.matcher.lag, { seated: S.seated }));
+      app.limbErr = limbErrors(app.userDirs, coach, w);
+      app.phraseOff.push(app.limbErr && app.limbErr.ang > OFF_ANG ? 1 : 0);
       app.syncHist.push([t, sim]);
     }
     const closed = app.keeper.push(at.beat, sim, at.seg.move.name);
@@ -850,7 +871,11 @@ function closePhrase(at) {
   const sims = app.phraseSims; app.phraseSims = [];
   if (app.watch || sims.length < 5) return;
   const avg = sims.reduce((a, b) => a + b, 0) / sims.length;
-  const g = gradeOf(avg);
+  const offs = app.phraseOff; app.phraseOff = [];
+  const offShare = offs.length ? offs.reduce((a, b) => a + b, 0) / offs.length : 0;
+  let g = gradeOf(avg);
+  // Great and Perfect only when the body actually made the shape, not only kept time
+  if (g && g.min >= 0.7 && offShare > 0.3) g = GRADE[2];
   const gold = at.seg.gold && g && g.min >= 0.7;
   if (g) showGrade(g, gold);
   if (gold) { app.goldCount++; music.chime(0.06); goldFlash(); }
@@ -901,13 +926,38 @@ function lostBeatCheck(t, spb) {
   }
 }
 
-// On the camera picture: your own thin outline, limbs that need adjusting in warm orange,
-// and in setup a dot on each body part that has been found. Same mirror and cover crop as the video.
+// On the camera picture: nothing but you, until one limb needs help. Then that limb lights up warm
+// with a small arrow and a two-word cue. In setup, a dot on each body part that has been found.
+// Same mirror and cover crop as the video.
 const LIMBS = [['lUpper', MP.lSh, MP.lEl], ['lFore', MP.lEl, MP.lWr], ['rUpper', MP.rSh, MP.rEl], ['rFore', MP.rEl, MP.rWr], ['lThigh', MP.lHip, MP.lKn], ['lShin', MP.lKn, MP.lAn], ['rThigh', MP.rHip, MP.rKn], ['rShin', MP.rKn, MP.rAn]];
-const BONES = [[MP.lSh, MP.rSh], [MP.lSh, MP.lHip], [MP.rSh, MP.rHip], [MP.lHip, MP.rHip], ...LIMBS.map((l) => [l[1], l[2]])];
+const LIMB_LM = Object.fromEntries(LIMBS.map(([k, a, b]) => [k, [a, b]]));
 const MARK_LM = { head: [0], lhand: [MP.lWr], rhand: [MP.rWr], hips: [MP.lHip, MP.rHip], feet: [MP.lAn, MP.rAn] };
 const WARM = '#FF9A4D';
-const limbGlow = {};
+const OFF_ANG = (40 * Math.PI) / 180;
+const PART = { Upper: 'elbow', Fore: 'hand', Thigh: 'knee', Shin: 'foot' };
+/** The limb furthest from the move, among the limbs that count for it. */
+function limbErrors(user, coach, weights = {}) {
+  if (!user || !coach) return null;
+  let worst = null;
+  for (const [k] of LIMBS) {
+    if ((weights[k] ?? 1) < 0.3) continue;
+    if (S.seated && /Thigh|Shin/.test(k)) continue;
+    if (/Thigh|Shin/.test(k) && !user.legsKnown) continue;
+    const ang = Math.acos(Math.max(-1, Math.min(1, v.dot(user[k], coach[k]))));
+    if (!worst || ang > worst.ang) worst = { key: k, ang, user: user[k], coach: coach[k] };
+  }
+  return worst;
+}
+/** A short cue for a limb, in mirror terms: "Left hand higher". */
+function cueFor(err) {
+  const side = err.key[0] === 'l' ? 'Left' : 'Right';
+  const part = PART[err.key.slice(1)];
+  const dx = err.coach[0] - err.user[0], dy = err.coach[1] - err.user[1];
+  let dir;
+  if (Math.abs(dy) >= Math.abs(dx)) dir = dy > 0 ? 'higher' : 'lower';
+  else dir = (dx < 0) === (side === 'Left') ? 'out' : 'in';
+  return `${side} ${part} ${dir}`;
+}
 /** Maps a normalised video landmark to overlay pixels, matching object-fit: cover and the mirrored video. */
 function videoMapper(c, video) {
   const w = c.width, h = c.height;
@@ -926,49 +976,72 @@ function drawOverlay(at, t) {
   if (!app.camera || !res || performance.now() - app.lastSeen > 500) return;
   const M = videoMapper(c, video);
   const P = (i) => M(res.image[i]);
-  const smooth = (x) => { const k = Math.max(0, Math.min(1, (x - 0.3) / 0.4)); return k * k * (3 - 2 * k); };
   const sc = flow.screen;
   g.lineCap = 'round'; g.lineJoin = 'round';
-  // your outline, thin and quiet
-  if (settings.guide || sc === 'setup') {
-    g.lineWidth = 2; g.strokeStyle = 'rgba(246,245,250,0.55)';
-    for (const [a, b] of BONES) {
-      if (S.seated && sc !== 'setup' && (a >= 25 || b >= 25)) continue;
-      const p = P(a), q = P(b);
-      const vis = smooth(Math.min(p[2], q[2]));
-      if (vis < 0.05) continue;
-      g.globalAlpha = vis;
-      g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
-    }
-    g.globalAlpha = 1;
-  }
   if (sc === 'setup') {
     for (const k of MARKS) {
       const on = !!app.presenceState.markers[k]?.on;
       for (const i of MARK_LM[k]) {
         const p = P(i);
         if (p[2] < 0.4) continue;
-        g.beginPath(); g.arc(p[0], p[1], on ? 9 : 7, 0, Math.PI * 2);
-        g.fillStyle = on ? '#4FF0FF' : 'rgba(5,5,10,0.6)'; g.fill();
-        g.lineWidth = 2; g.strokeStyle = on ? '#4FF0FF' : 'rgba(255,255,255,0.8)'; g.stroke();
-        if (on) { g.beginPath(); g.arc(p[0], p[1], 15, 0, Math.PI * 2); g.strokeStyle = 'rgba(79,240,255,0.35)'; g.stroke(); }
+        if (on) { g.beginPath(); g.arc(p[0], p[1], 16, 0, Math.PI * 2); g.fillStyle = 'rgba(79,240,255,0.18)'; g.fill(); }
+        g.beginPath(); g.arc(p[0], p[1], on ? 8 : 6, 0, Math.PI * 2);
+        g.fillStyle = on ? '#4FF0FF' : 'rgba(5,5,10,0.55)'; g.fill();
+        g.lineWidth = 2; g.strokeStyle = on ? '#4FF0FF' : 'rgba(255,255,255,0.85)'; g.stroke();
       }
     }
     return;
   }
-  if (!at || at.phase !== 'move' || app.watch || !app.userDirs) return;
-  const coach = dirsFromSpec(coachSpecAt(app.timeline, t - app.matcher.lag, { seated: S.seated }));
-  g.lineWidth = 7; g.strokeStyle = WARM; g.shadowColor = WARM; g.shadowBlur = 12;
-  for (const [k, a, b] of LIMBS) {
-    if (S.seated && /Thigh|Shin/.test(k)) continue;
-    const off = Math.acos(Math.max(-1, Math.min(1, v.dot(app.userDirs[k], coach[k])))) > (35 * Math.PI) / 180;
-    limbGlow[k] = (limbGlow[k] || 0) + ((off ? 1 : 0) - (limbGlow[k] || 0)) * 0.12;
-    if (limbGlow[k] < 0.02) continue;
-    const p = P(a), q = P(b);
-    g.globalAlpha = limbGlow[k] * smooth(Math.min(p[2], q[2]));
-    g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
+  if (!settings.guide || !at || at.phase !== 'move' || app.watch || app.teaching || !app.limbErr) { app.fix = null; return; }
+  const err = app.limbErr;
+  const now = performance.now();
+  // one limb at a time, and it only changes when another is clearly worse
+  let f = app.fix;
+  if (!f || (f.key !== err.key && (err.ang > f.ang + 0.18 || f.alpha < 0.05))) f = app.fix = { key: err.key, ang: err.ang, alpha: f && f.key === err.key ? f.alpha : 0, last: null, speed: 0 };
+  if (f.key === err.key) { f.ang = err.ang; f.err = err; }
+  const [ia, ib] = LIMB_LM[f.key];
+  const p = P(ia), q = P(ib);
+  // fast moves blur the outline away from the body, so the hint fades while the limb flies
+  if (f.last) { const d = Math.hypot(q[0] - f.last[0], q[1] - f.last[1]) / Math.max(1, now - f.lastAt) * 1000; f.speed = f.speed * 0.7 + d * 0.3; }
+  f.last = [q[0], q[1]]; f.lastAt = now;
+  const want = f.ang > OFF_ANG && Math.min(p[2], q[2]) > 0.5 && f.speed < Math.max(360, h * 0.5) ? 1 : 0;
+  f.alpha += (want - f.alpha) * 0.15;
+  if (f.alpha < 0.02 || !f.err) return;
+  const s = Math.max(1, h / 700);
+  g.globalAlpha = f.alpha;
+  // the limb, thick and soft
+  g.strokeStyle = WARM; g.shadowColor = WARM; g.shadowBlur = 22 * s;
+  g.lineWidth = 16 * s; g.globalAlpha = f.alpha * 0.35;
+  g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
+  g.lineWidth = 7 * s; g.globalAlpha = f.alpha;
+  g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
+  g.shadowBlur = 0;
+  // the arrow: where the end of the limb should go
+  const e = f.err;
+  let ax = e.coach[0] - e.user[0], ay = -(e.coach[1] - e.user[1]);
+  const al = Math.hypot(ax, ay) || 1; ax /= al; ay /= al;
+  const x0 = q[0] + ax * 16 * s, y0 = q[1] + ay * 16 * s, x1 = x0 + ax * 30 * s, y1 = y0 + ay * 30 * s;
+  g.lineWidth = 5 * s; g.strokeStyle = WARM;
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  const hx = -ay, hy = ax;
+  g.beginPath(); g.moveTo(x1 + ax * 4 * s, y1 + ay * 4 * s); g.lineTo(x1 - ax * 9 * s + hx * 9 * s, y1 - ay * 9 * s + hy * 9 * s); g.lineTo(x1 - ax * 9 * s - hx * 9 * s, y1 - ay * 9 * s - hy * 9 * s); g.closePath();
+  g.fillStyle = WARM; g.fill();
+  // the cue, in a dark pill just past the arrow, kept inside the picture
+  if (settings.captions) {
+    const text = cueFor(e);
+    g.font = `700 ${Math.round(15 * s)}px Archivo, system-ui, sans-serif`;
+    const tw = g.measureText(text).width, ph = 30 * s, pw = tw + 24 * s;
+    // the pill goes on the outside of the body, never across it
+    const mid = (P(MP.lSh)[0] + P(MP.rSh)[0]) / 2;
+    const out = q[0] >= mid ? 1 : -1;
+    let tx = out > 0 ? Math.max(q[0], x1) + 20 * s : Math.min(q[0], x1) - 20 * s - pw, ty = Math.max(q[1], y1) + 6 * s;
+    tx = Math.max(8, Math.min(w - pw - 8, tx)); ty = Math.max(8, Math.min(h - ph - 8, ty));
+    g.fillStyle = 'rgba(5,5,10,0.78)';
+    g.beginPath(); g.roundRect?.(tx, ty, pw, ph, ph / 2); g.fill();
+    g.fillStyle = WARM; g.textBaseline = 'middle';
+    g.fillText(text, tx + 12 * s, ty + ph / 2 + 1);
   }
-  g.globalAlpha = 1; g.shadowBlur = 0;
+  g.globalAlpha = 1;
 }
 
 // ---------------- pause, away, camera lost ----------------
@@ -999,15 +1072,35 @@ function renderPause() {
     $('btn-resume').textContent = 'Keep dancing';
   } else if (sc === 'camlost') {
     $('pause-title').textContent = 'Camera lost';
-    $('pause-sub').textContent = '';
-    $('btn-resume').textContent = 'Keep dancing';
+    $('pause-sub').textContent = 'Check the cable or close other apps using it.';
+    $('btn-resume').textContent = 'Try again';
+    delete $('btn-resume').dataset.cam;
     cam.listCameras().then((l) => {
       const other = l.find((d) => d.deviceId !== app.camInfo?.deviceId && !d.dead);
-      if (other) { $('btn-resume').textContent = `Use ${other.name}`; $('btn-resume').dataset.cam = other.deviceId; }
-      else delete $('btn-resume').dataset.cam;
+      if (other && flow.is('camlost')) { $("btn-resume").textContent = `Use ${other.name}`; $('btn-resume').dataset.cam = other.deviceId; }
     });
     renderCamList($('pause-cams'));
+    watchForCamera();
   }
+  $('btn-nocam').hidden = sc !== 'camlost';
+}
+/** While the camera is lost, look again every few seconds and switch as soon as one sends a picture. */
+function watchForCamera() {
+  clearInterval(app.camWatch);
+  app.camWatch = setInterval(async () => {
+    if (!flow.is('camlost')) { clearInterval(app.camWatch); return; }
+    if (app.camProbing) return;
+    app.camProbing = true;
+    try {
+      const res = await cam.openBestCamera({ onStatus: () => {} });
+      if (!flow.is('camlost')) { cam.stopStream(res.stream); return; }
+      clearInterval(app.camWatch);
+      attachStream(res.stream, res);
+      ensureTracker();
+      toast(`Camera back: ${cam.niceLabel(res.label)}`);
+      resumeFromPause();
+    } catch { /* still nothing; look again soon */ } finally { app.camProbing = false; }
+  }, 3000);
 }
 function resumeFromPause({ fromMove = false } = {}) {
   const tl = app.timeline;
@@ -1134,13 +1227,13 @@ function setTodayLabel(counted) {
 function showLevelUp(rec) {
   view.spin();
   view.setLevel(rec.after.level);
-  $('lu-level').textContent = `LEVEL ${rec.after.level}`;
-  $('lu-name').textContent = rec.after.title;
+  $('lu-level').textContent = 'Level up';
+  $('lu-name').textContent = `Level ${rec.after.level}: ${shortTitle(rec.after.title)}`;
   $('lu-new').textContent = `New: ${rec.after.unlock}`;
   $('levelup').classList.add('on');
   frameStage();
   music.chime(0.09);
-  say(`Level up. ${rec.after.title}.`, { force: true });
+  say(`Level up. Level ${rec.after.level}, ${shortTitle(rec.after.title)}.`, { force: true });
 }
 function finishReveal() {
   if (!app.revealing) return;
@@ -1151,7 +1244,7 @@ function finishReveal() {
   if (!flow.is('results')) return;
   showSheet('results', { modal: false });
   requestAnimationFrame(frameStage);
-  announce(`${$('results-title').textContent} ${$('hero').hidden ? '' : `Sync ${$('hero-num').textContent}`}`.trim(), true);
+  announce(`${$('results-title').textContent} Sync ${$('hero-num').textContent}`.trim(), true);
   if (app.rec && !app.rec.leveledUp) say(app.rec.counted ? 'Nice. That counts.' : '', { force: true, caption: false });
   setTimeout(() => $('btn-again').focus({ preventScroll: true }), 40);
   armIdle();
@@ -1167,32 +1260,52 @@ function renderResults(rec) {
   $('results-title').textContent = o.head;
   $('results-sub').textContent = o.sub;
   $('results-ask').hidden = !o.ask || !!rec;
-  const showHero = L.usedCamera && !L.watch && L.tracked >= 0.5 && L.secs >= 10;
-  $('hero').hidden = !showHero;
-  const weakest = L.segAvgs.length ? L.segAvgs.reduce((a, b) => (b.avg < a.avg ? b : a)) : null;
+  const scored = L.usedCamera && !L.watch && L.tracked >= 0.5 && L.secs >= 10;
+  const segs = L.segAvgs.filter((x) => MOVES[x.moveId] && x.moveId !== 'victory');
+  const weakest = segs.length ? segs.reduce((a, b) => (b.avg < a.avg ? b : a)) : null;
   const practice = weakest && weakest.avg < 60 && !L.practice ? weakest : null;
-  if (showHero) {
-    const sc = L.sum.score;
-    const g = gradeOf(sc / 100);
-    $('hero-word').textContent = 'Sync';
-    $('hero-num').textContent = `${sc}%`;
-    $('hero-num').parentElement.classList.toggle('gold', !!g && g.tone === 'perfect');
+  // one stat row: sync, the trickiest move, time danced. Only facts we know.
+  const sc = L.sum.score;
+  const g = gradeOf(sc / 100);
+  $('hero-word').textContent = 'Sync';
+  $('hero-num').textContent = scored ? `${sc}%` : 'Off';
+  $('hero').querySelector('.main').classList.toggle('gold', scored && !!g && g.tone === 'perfect');
+  $('hero').querySelector('.main').classList.toggle('dim', !scored);
+  $('stat-tricky').hidden = !(scored && weakest);
+  if (scored && weakest) $('stat-tricky-v').textContent = MOVES[weakest.moveId].name;
+  const secs = Math.round(L.secs);
+  $('stat-time-v').textContent = secs >= 60 ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : `${secs} s`;
+  let note = '';
+  if (scored) {
     const pb = app.prevBest;
-    let note = 'Your first score. Beat it next time.';
+    note = 'Your first score. Beat it next time.';
     if (pb?.bestSync != null && sc > pb.bestSync) note = 'Your best yet.';
     else if (pb?.lastSync != null && sc > pb.lastSync) note = `Up ${sc - pb.lastSync} on last time.`;
-    else if (practice) note = `${MOVES[practice.moveId].name} was the trickiest.`;
+    else if (practice) note = `${MOVES[practice.moveId].name} needs the most work.`;
     else if (pb?.lastSync != null) note = 'Steady. Keep showing up.';
-    $('hero-note').textContent = note;
-  }
+  } else if (L.watch || !L.usedCamera) note = 'Turn the camera on next time for a Sync score.';
+  else if (L.tracked < 0.5) note = 'Stand where the camera sees all of you for a Sync score.';
+  $('hero-note').textContent = note;
   // quiet row: only known, non-zero facts
   const bits = [];
-  const mins = L.secs >= 60 ? `${Math.round(L.secs / 60)} min` : L.secs >= 1 ? `${Math.round(L.secs)} s` : '';
-  if (mins) bits.push(mins);
   const st = progress.streak(prog.days);
   if (st > 1) bits.push(`${st} day streak`);
   if (L.gold) bits.push(`${L.gold} gold`);
   $('quiet').textContent = bits.join(' · ');
+  // each move, coloured by how in sync it was, so Practice has a visible reason
+  const box = $('move-bars');
+  box.innerHTML = '';
+  $('res-moves').hidden = !scored || segs.length < 2;
+  if (scored) {
+    for (const m of segs) {
+      const li = document.createElement('li');
+      const a = Math.round(m.avg);
+      li.className = a >= 70 ? 'hi' : a >= 50 ? 'mid' : 'lo';
+      if (practice && m === practice) li.classList.add('pick');
+      li.innerHTML = `<img alt="" src="${pictoURL(m.moveId, { size: 48, seated: S.seated })}" /><span class="mn">${escapeHTML(MOVES[m.moveId].name)}</span><i class="mb"><b style="width:${Math.max(4, a)}%"></b></i><span class="mv">${a}%</span>`;
+      box.appendChild(li);
+    }
+  }
   // practice the weakest move: a second choice next to Again
   if (practice) {
     $('btn-practice').hidden = false;
@@ -1326,6 +1439,13 @@ let fpsAcc = 0, fpsN = 0, slowSince = 0;
 function waveSpec(t) {
   return { L: { sh: 20, el: 20 }, R: { sh: 150, el: 35 + 25 * Math.sin(t * 7) }, lL: {}, lR: {}, lean: -0.04 };
 }
+/** Setup: Future You shows the start gesture. Right hand rises above the head, holds, comes down. */
+function raiseSpec(t) {
+  const p = (t % 3) / 3; // a 3 s loop
+  const k = p < 0.3 ? p / 0.3 : p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3;
+  const e = k * k * (3 - 2 * k);
+  return { L: { sh: 14, el: 15 }, R: { sh: 14 + 156 * e, el: 15 - 5 * e }, lL: { out: 5 }, lR: { out: 5 }, lean: -2 * e };
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
@@ -1359,6 +1479,7 @@ function frame(now) {
   let coachSpec = coachSpecAt(tl, t, { seated: S.seated });
   if (sc === 'results' && performance.now() - (app.victoryAt || 0) > 400 && performance.now() - (app.victoryAt || 0) < 4200) coachSpec = S.seated ? seatedSpec(movePose(MOVES.victory, 0)) : movePose(MOVES.victory, 0);
   if (sc === 'away') coachSpec = waveSpec(now / 1000);
+  if (sc === 'setup') coachSpec = S.seated ? seatedSpec(raiseSpec(now / 1000)) : raiseSpec(now / 1000);
   const coachDirs = dirsFromSpec(coachSpec);
   // the guide runs half a beat ahead in the count-in and before a move change
   let ghostDirs = coachDirs;
@@ -1366,9 +1487,15 @@ function frame(now) {
     const at = timelineAt(tl, t);
     if (at.phase === 'countin' || (at.phase === 'move' && at.beatsLeft <= 2) || sc === 'countin') ghostDirs = dirsFromSpec(coachSpecAt(tl, t + spb / 2, { seated: S.seated }));
   }
-  // how much Future You follows the camera (eases, never snaps)
+  // how much Future You follows the camera (eases, never snaps). It teaches first: each new move
+  // starts with two beats of the move itself, then Future You mirrors you with better form.
   const seen = app.camera && app.userDirs && now - app.lastSeen < 600 && !app.watch;
-  const follow = seen && ['setup', 'countin', 'play', 'paused'].includes(sc) ? 1 : 0;
+  let follow = 0;
+  if (seen && (sc === 'play' || sc === 'paused')) {
+    const at = timelineAt(tl, t);
+    follow = at.phase === 'move' && at.beatInSeg >= 2 && at.beatsLeft > 0.5 ? 0.5 : 0;
+  }
+  app.teaching = dancing && follow === 0;
   app.presence += (follow - app.presence) * Math.min(1, dt * 4);
   const src = app.presence > 0.01 && app.userDirs ? blendDirs(coachDirs, app.userDirs, app.presence) : coachDirs;
   view.render(enhanceDirs(src, view.level, (t * tl.bpm) / 60, S.reduced), dt, { ghostDirs });
@@ -1452,14 +1579,24 @@ function wire() {
   });
   $('btn-comfort').addEventListener('click', () => { showSheet('settings'); applySettings(); renderCamList($('s-cams')); setTimeout(() => { $('g-comfort').scrollIntoView({ block: 'center' }); $('comfort').querySelector('[aria-checked=true]')?.focus(); }, 60); });
   $('btn-pause').addEventListener('click', togglePause);
-  $('btn-resume').addEventListener('click', () => {
+  $('btn-resume').addEventListener('click', async () => {
     if (flow.is('camlost') && $('btn-resume').dataset.cam) switchCamera($('btn-resume').dataset.cam);
-    else if (flow.is('camlost')) { stopCamera(); app.watch = true; resumeFromPause(); } // keep going without a camera
+    else if (flow.is('camlost')) {
+      // try again: look for any camera that sends a picture
+      $('btn-resume').textContent = 'Looking';
+      try {
+        const res = await cam.openBestCamera({ onStatus: () => {} });
+        attachStream(res.stream, res); ensureTracker(); resumeFromPause();
+      } catch { $('btn-resume').textContent = 'Try again'; renderCamList($('pause-cams')); toast('Still no picture'); }
+    }
     else if (flow.is('away')) { app.startedAt = performance.now() + 4000; resumeFromPause({ fromMove: true }); }
     else resumeFromPause();
   });
   $('btn-restart').addEventListener('click', () => { music.resume(); music.stop(); beginDance(app.routine?.id === 'practice' ? app.routine : null); });
   $('btn-end').addEventListener('click', () => { music.resume(); endSession(); });
+  $('btn-nocam').addEventListener('click', () => { clearInterval(app.camWatch); stopCamera(); app.watch = true; $('sync').classList.add('watch'); resumeFromPause(); });
+  $('btn-auto-yes').addEventListener('click', () => { settings.autoAsked = true; settings.openOnLaunch = true; applySettings(); $('auto-ask').hidden = true; toast('Camera will open when you visit'); maybeZeroClick(); });
+  $('btn-auto-no').addEventListener('click', () => { settings.autoAsked = true; settings.openOnLaunch = false; applySettings(); $('auto-ask').hidden = true; });
   $('p-volume').addEventListener('input', (e) => { settings.volume = Number(e.target.value); applySettings(); });
   $('p-voice').addEventListener('click', () => { settings.voice = !settings.voice; applySettings(); });
   $('p-captions').addEventListener('click', () => { settings.captions = !settings.captions; applySettings(); });
@@ -1498,7 +1635,7 @@ function wire() {
   sw('s-captions', 'captions');
   sw('s-shy', 'shy');
   sw('s-guide', 'guide');
-  sw('s-launch', 'openOnLaunch');
+  sw('s-launch', 'openOnLaunch', () => { settings.autoAsked = true; });
   sw('s-fixed', 'fixedPace');
   bindSeg($('s-reduced'), 'rm', (v) => { settings.reducedChoice = v === 'system' ? null : v === 'on'; applySettings(); });
   $('btn-reset').addEventListener('click', () => { $('reset-confirm').hidden = false; $('btn-reset').hidden = true; $('btn-reset-no').focus(); });
@@ -1555,8 +1692,8 @@ function onKey(e) {
   if ((e.code === 'Space' || k === 'k') && flow.is('play', 'countin', 'paused')) { e.preventDefault(); togglePause(); }
   else if (k === 'm' && !e.metaKey && !e.ctrlKey) { if (settings.volume > 0) { app.lastVol = settings.volume; settings.volume = 0; } else settings.volume = app.lastVol || 0.8; applySettings(); toast(settings.volume ? 'Sound on' : 'Sound off', 1500); }
   else if (k === 'c' && app.camera && flow.is('setup', 'camlost')) { e.preventDefault(); openCamPop(); }
-  else if (k === 'g') { settings.guide = !settings.guide; applySettings(); toast(settings.guide ? 'Outline on' : 'Outline off', 1500); }
-  else if (e.key === '?') toast('Space pause · M mute · C camera · G outline', 4000);
+  else if (k === 'g') { settings.guide = !settings.guide; applySettings(); toast(settings.guide ? 'Hints on' : 'Hints off', 1500); }
+  else if (e.key === '?') toast('Space pause · M mute · C camera · G hints', 4000);
 }
 
 

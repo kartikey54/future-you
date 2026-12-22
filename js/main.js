@@ -7,12 +7,15 @@ let pct = 6, cap = 70, stage = 'Loading moves';
 const paint = () => { if (line) line.style.width = `${pct}%`; if (word) word.textContent = `${stage} ${Math.round(pct)}%`; };
 const tick = setInterval(() => { pct = Math.min(cap, pct + (cap - pct) * 0.1); paint(); }, 120);
 paint();
+// slow network or a flaky server: after 8 s the page offers a clean reload (pure CSS, so it shows
+// even if this script never arrives)
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
 async function importWithRetry(path, tries = 3) {
   const waits = [250, 750, 1500];
   let last;
   for (let i = 0; i <= tries; i++) {
-    try { return await import(i ? `${path}?r=${i}` : path); } catch (e) {
+    try { return await withTimeout(import(i ? `${path}?r=${i}` : path), 12000); } catch (e) {
       last = e;
       if (i < tries) await new Promise((r) => setTimeout(r, waits[i]));
     }

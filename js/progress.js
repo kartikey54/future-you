@@ -2,7 +2,7 @@
 // not because you score high: days you dance count the most.
 
 export const LEVELS = [
-  { level: 1, days: 0, title: 'Day One You', unlock: 'Future You appears' },
+  { level: 1, days: 0, title: 'Day One You', unlock: 'Sparks on the beat' },
   { level: 2, days: 1, title: 'Spark You', unlock: 'Light trails from your hands' },
   { level: 3, days: 2, title: 'Rhythm You', unlock: 'Glowing sneakers' },
   { level: 4, days: 3, title: 'Steady You', unlock: 'A warm aura' },

@@ -24,23 +24,52 @@ const BUILDS = {
 const FLOOR_Y = -(BODY.thigh + BODY.shin) - 0.055;
 
 // ---------- materials ----------
-function coreMaterial() {
-  const m = new THREE.MeshPhysicalMaterial({ color: '#0B0D14', roughness: 0.35, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.18 });
-  m.userData.rim = { value: new THREE.Color(COLORS.signal) };
-  m.userData.rimStrength = { value: 1 };
-  m.userData.rimPower = { value: 2.2 };
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.rimColor = m.userData.rim;
-    shader.uniforms.rimStrength = m.userData.rimStrength;
-    shader.uniforms.rimPower = m.userData.rimPower;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;\nuniform float rimPower;')
-      .replace('#include <opaque_fragment>', `
-        float rimF = pow(1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))), rimPower);
-        outgoingLight += rimColor * rimF * rimStrength * 1.6;
-        #include <opaque_fragment>`);
-  };
+// The light body: a dark core lit only from its own edges, cyan at the feet rising to violet at the
+// head, with faint bands of light flowing upward. No studio lights, so it never looks like plastic.
+const TOP = '#B48CFF';
+function lightBodyMaterial() {
+  const m = new THREE.ShaderMaterial({
+    uniforms: {
+      rimColor: { value: new THREE.Color(COLORS.signal) },
+      topColor: { value: new THREE.Color(TOP) },
+      rimStrength: { value: 1 },
+      time: { value: 0 },
+      pulse: { value: 0 },
+      flow: { value: 1 },
+      floorY: { value: FLOOR_Y },
+    },
+    vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vW;
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w;
+        vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 rimColor; uniform vec3 topColor; uniform float rimStrength; uniform float time; uniform float pulse; uniform float flow; uniform float floorY;
+      varying vec3 vN; varying vec3 vV; varying vec3 vW;
+      void main(){
+        vec3 n = normalize(vN);
+        float ndv = abs(dot(n, normalize(vV)));
+        float f = pow(1.0 - ndv, 2.6);
+        float h = clamp((vW.y - floorY) / 1.85, 0.0, 1.0);
+        vec3 c = mix(rimColor, topColor, smoothstep(0.2, 1.0, h));
+        float band = pow(0.5 + 0.5 * sin(vW.y * 20.0 - time * 2.4), 8.0) * flow;
+        vec3 core = vec3(0.012, 0.016, 0.032) + c * (0.012 + 0.03 * max(0.0, n.y));
+        vec3 col = core + c * f * 1.55 * rimStrength + c * band * (0.06 + 0.3 * f) + c * pulse * (0.05 + 0.35 * f);
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
   return m;
+}
+
+// A thin lit shell just outside the body: one continuous outline around every part, so the joins
+// read as one silhouette. Drawn from the back faces, pushed out along the normal.
+function shellMaterial(body) {
+  return new THREE.ShaderMaterial({
+    uniforms: { rimColor: body.uniforms.rimColor, topColor: body.uniforms.topColor, floorY: body.uniforms.floorY, strength: body.uniforms.rimStrength, thick: { value: 0.012 } },
+    vertexShader: `uniform float thick; uniform float floorY; varying float vH;
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vH = clamp((w.y - floorY) / 1.85, 0.0, 1.0);
+        vec4 mv = viewMatrix * w; vec3 n = normalize(normalMatrix * normal); mv.xyz += n * thick; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 rimColor; uniform vec3 topColor; uniform float strength; varying float vH;
+      void main(){ vec3 c = mix(rimColor, topColor, smoothstep(0.2, 1.0, vH)); gl_FragColor = vec4(c * (0.85 + 0.35 * strength), 1.0); }`,
+    side: THREE.BackSide,
+  });
 }
 
 function ghostMaterial() {
@@ -60,25 +89,51 @@ function ghostMaterial() {
 /** A tapered limb with rounded ends, from y=0 to y=len. */
 function limbGeo(len, r0, r1) {
   const pts = [];
-  const n = 8;
+  const n = 10;
   for (let i = 0; i <= n; i++) { const a = -Math.PI / 2 + (i / n) * (Math.PI / 2); pts.push(new THREE.Vector2(Math.cos(a) * r0, Math.sin(a) * r0)); }
+  // a soft muscle swell a third of the way down, so limbs are not tubes
+  for (let i = 1; i < 6; i++) { const t = i / 6; const r = r0 + (r1 - r0) * t + Math.sin(t * Math.PI) * (r0 * 0.08); pts.push(new THREE.Vector2(r, len * t)); }
   for (let i = 0; i <= n; i++) { const a = (i / n) * (Math.PI / 2); pts.push(new THREE.Vector2(Math.max(0.0001, Math.cos(a) * r1), len + Math.sin(a) * r1)); }
   pts[0].x = 0.0001;
-  const g = new THREE.LatheGeometry(pts, 24);
+  const g = new THREE.LatheGeometry(pts, 28);
   g.computeVertexNormals();
   g.userData.len = len;
   return g;
 }
 
-// A torso: fuller chest, narrow waist, rounded shoulders.
+// One torso from below the hips to the base of the neck: hips, waist, chest, shoulders.
 function torsoGeo() {
+  const L = BODY.torso;
   const pts = [
-    [0.0001, -0.3], [0.09, -0.29], [0.112, -0.24], [0.108, -0.16], [0.118, -0.08], [0.142, 0.0],
-    [0.158, 0.07], [0.156, 0.12], [0.138, 0.16], [0.1, 0.186], [0.05, 0.199], [0.0001, 0.202],
+    [0.0001, -0.1], [0.07, -0.088], [0.12, -0.05], [0.142, 0.0], [0.138, 0.06], [0.118, 0.15], [0.112, 0.22],
+    [0.126, 0.3], [0.146, 0.37], [0.156, 0.42], [0.15, 0.465], [0.122, 0.5], [0.07, L + 0.012], [0.0001, L + 0.02],
   ].map(([r, y]) => new THREE.Vector2(r, y));
-  const g = new THREE.LatheGeometry(pts, 40);
+  const g = new THREE.LatheGeometry(pts, 48);
   g.computeVertexNormals();
   return g;
+}
+
+/** Glue simple geometries into one (positions and normals), each with its own transform. */
+function mergeGeos(list) {
+  const pos = [], nor = [];
+  for (const [geo, m] of list) {
+    const gg = (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(m);
+    pos.push(...gg.attributes.position.array); nor.push(...gg.attributes.normal.array);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return out;
+}
+
+/** A hand: palm, four fingers held together with a little spread, and a thumb. +y runs from wrist to fingertips. */
+function handGeo(side) {
+  const M = (x, y, z, rz = 0, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, rz)), new THREE.Vector3(sx, sy, sz));
+  const parts = [[new THREE.SphereGeometry(1, 20, 14), M(0, 0.045, 0, 0, 0.038, 0.05, 0.017)]];
+  const fingers = [[-0.022, 0.044, 0.15], [-0.0075, 0.05, 0.05], [0.0075, 0.048, -0.04], [0.021, 0.04, -0.14]];
+  for (const [x, len, rz] of fingers) parts.push([new THREE.CapsuleGeometry(0.0085, len, 4, 10), M(x, 0.085 + len / 2, 0, rz * 0.35)]);
+  parts.push([new THREE.CapsuleGeometry(0.0095, 0.036, 4, 10), M(side * -0.036, 0.04, 0.004, side * 0.75)]);
+  return mergeGeos(parts);
 }
 
 function radialTexture(stops) {
@@ -97,30 +152,41 @@ const GEO = {};
 function geos() {
   if (GEO.head) return GEO;
   Object.assign(GEO, {
-    head: new THREE.SphereGeometry(0.1, 32, 24),
-    neck: limbGeo(0.1, 0.044, 0.04),
-    chest: torsoGeo(),
-    pelvis: new THREE.SphereGeometry(0.13, 28, 18),
-    upper: limbGeo(BODY.upperArm, 0.056, 0.045),
-    fore: limbGeo(BODY.forearm, 0.045, 0.031),
-    thigh: limbGeo(BODY.thigh, 0.082, 0.058),
-    shin: limbGeo(BODY.shin, 0.057, 0.04),
-    hand: new THREE.SphereGeometry(0.045, 20, 14),
-    foot: new THREE.CapsuleGeometry(0.043, 0.12, 6, 14),
+    head: new THREE.SphereGeometry(0.1, 40, 28),
+    neck: limbGeo(0.1, 0.046, 0.04),
+    torso: torsoGeo(),
+    upper: limbGeo(BODY.upperArm, 0.054, 0.044),
+    fore: limbGeo(BODY.forearm, 0.044, 0.03),
+    thigh: limbGeo(BODY.thigh, 0.078, 0.056),
+    shin: limbGeo(BODY.shin, 0.055, 0.036),
+    shoulder: new THREE.SphereGeometry(0.06, 24, 16),
+    elbow: new THREE.SphereGeometry(0.045, 20, 14),
+    wrist: new THREE.SphereGeometry(0.031, 16, 12),
+    hip: new THREE.SphereGeometry(0.08, 24, 16),
+    knee: new THREE.SphereGeometry(0.056, 20, 14),
+    ankle: new THREE.SphereGeometry(0.037, 16, 12),
+    lHand: handGeo(-1), rHand: handGeo(1),
+    foot: new THREE.CapsuleGeometry(0.038, 0.13, 6, 16),
   });
   return GEO;
 }
 
-function makeRig(mat, soleMat) {
+function makeRig(mat, shell = null) {
   const G = geos();
   const group = new THREE.Group();
-  const mk = (g, m = mat) => { const mesh = new THREE.Mesh(g, m); group.add(mesh); return mesh; };
+  const mk = (g) => {
+    const mesh = new THREE.Mesh(g, mat); group.add(mesh);
+    if (shell) mesh.add(new THREE.Mesh(g, shell));
+    return mesh;
+  };
   const parts = {
-    head: mk(G.head), neck: mk(G.neck), chest: mk(G.chest), pelvis: mk(G.pelvis),
+    head: mk(G.head), neck: mk(G.neck), torso: mk(G.torso),
     lUpper: mk(G.upper), rUpper: mk(G.upper), lFore: mk(G.fore), rFore: mk(G.fore),
     lThigh: mk(G.thigh), rThigh: mk(G.thigh), lShin: mk(G.shin), rShin: mk(G.shin),
-    lHand: mk(G.hand), rHand: mk(G.hand),
-    lFoot: mk(G.foot, soleMat || mat), rFoot: mk(G.foot, soleMat || mat),
+    lShJ: mk(G.shoulder), rShJ: mk(G.shoulder), lElJ: mk(G.elbow), rElJ: mk(G.elbow), lWrJ: mk(G.wrist), rWrJ: mk(G.wrist),
+    lHipJ: mk(G.hip), rHipJ: mk(G.hip), lKnJ: mk(G.knee), rKnJ: mk(G.knee), lAnJ: mk(G.ankle), rAnJ: mk(G.ankle),
+    lHand: mk(G.lHand), rHand: mk(G.rHand),
+    lFoot: mk(G.foot), rFoot: mk(G.foot),
   };
   return { group, parts };
 }
@@ -134,6 +200,8 @@ function placeLimb(mesh, a, b, thick = 1) {
   mesh.quaternion.setFromUnitVectors(UP, tmpB);
   mesh.scale.set(thick, len / (mesh.geometry.userData.len || 1), thick);
 }
+const tmpC = new THREE.Vector3();
+const tmpD = new THREE.Vector3();
 
 function poseRig(rig, j, d, build) {
   const P = rig.parts, bd = BUILDS[build] || BUILDS.classic;
@@ -142,34 +210,42 @@ function poseRig(rig, j, d, build) {
   const fwd = new THREE.Vector3().crossVectors(right, up).normalize();
   right.crossVectors(up, fwd).normalize();
   tmpM.makeBasis(right, up, fwd);
-  P.chest.position.set(...j.neck).addScaledVector(up, -0.2);
-  P.chest.quaternion.setFromRotationMatrix(tmpM);
-  P.chest.scale.set(1.24 * bd.torsoW, 1, 0.64 * bd.torsoD);
-  P.pelvis.position.set(...j.pelvis).addScaledVector(up, 0.05);
-  P.pelvis.quaternion.setFromRotationMatrix(tmpM);
-  P.pelvis.scale.set(1.02 * bd.hip, 0.78, 0.7 * bd.torsoD);
+  P.torso.position.set(...j.pelvis);
+  P.torso.quaternion.setFromRotationMatrix(tmpM);
+  P.torso.scale.set(1.16 * bd.torsoW, 1, 0.62 * bd.torsoD);
   placeLimb(P.neck, j.neck, j.head, 1);
-  P.neck.scale.y *= 0.55;
-  P.head.position.set(...j.head).addScaledVector(up, 0.01);
+  P.neck.scale.y *= 0.6;
+  P.head.position.set(...j.head).addScaledVector(up, 0.02);
   P.head.quaternion.setFromRotationMatrix(tmpM);
-  P.head.scale.set(0.86, 1.12, 0.94);
+  P.head.scale.set(0.84, 1.1, 0.92);
   placeLimb(P.lUpper, j.lSh, j.lEl, bd.limb); placeLimb(P.rUpper, j.rSh, j.rEl, bd.limb);
   placeLimb(P.lFore, j.lEl, j.lWr, bd.limb); placeLimb(P.rFore, j.rEl, j.rWr, bd.limb);
   placeLimb(P.lThigh, j.lHip, j.lKn, bd.limb); placeLimb(P.rThigh, j.rHip, j.rKn, bd.limb);
   placeLimb(P.lShin, j.lKn, j.lAn, bd.limb); placeLimb(P.rShin, j.rKn, j.rAn, bd.limb);
-  // paddle hands, along the forearm
+  // round joints, so every limb flows into the next
+  const joint = (m, p, s = bd.limb) => { m.position.set(p[0], p[1], p[2]); m.scale.setScalar(s); };
+  joint(P.lShJ, j.lSh); joint(P.rShJ, j.rSh); joint(P.lElJ, j.lEl); joint(P.rElJ, j.rEl);
+  joint(P.lWrJ, j.lWr); joint(P.rWrJ, j.rWr); joint(P.lKnJ, j.lKn); joint(P.rKnJ, j.rKn);
+  joint(P.lAnJ, j.lAn); joint(P.rAnJ, j.rAn);
+  joint(P.lHipJ, j.lHip, bd.hip); joint(P.rHipJ, j.rHip, bd.hip);
+  // hands follow the forearm, palms turned toward the body's front
   for (const [hand, el, wr] of [[P.lHand, j.lEl, j.lWr], [P.rHand, j.rEl, j.rWr]]) {
     tmpB.set(wr[0] - el[0], wr[1] - el[1], wr[2] - el[2]).normalize();
-    hand.position.set(wr[0], wr[1], wr[2]).addScaledVector(tmpB, 0.055);
-    hand.quaternion.setFromUnitVectors(UP, tmpB);
-    hand.scale.set(0.78 * bd.limb, 1.4, 0.45 * bd.limb);
+    tmpC.copy(fwd).addScaledVector(tmpB, -fwd.dot(tmpB));
+    if (tmpC.lengthSq() < 1e-4) tmpC.copy(up).addScaledVector(tmpB, -up.dot(tmpB));
+    tmpC.normalize();
+    tmpD.crossVectors(tmpB, tmpC).normalize();
+    tmpM.makeBasis(tmpD, tmpB, tmpC);
+    hand.quaternion.setFromRotationMatrix(tmpM);
+    hand.position.set(wr[0], wr[1], wr[2]).addScaledVector(tmpB, 0.012);
+    hand.scale.setScalar(bd.limb * 1.05);
   }
-  // wedge feet, pointing forward, tilting a little with the shin
+  // feet point forward, tilting a little with the shin
   for (const [foot, an, kn] of [[P.lFoot, j.lAn, j.lKn], [P.rFoot, j.rAn, j.rKn]]) {
-    foot.position.set(an[0], an[1] - 0.035, an[2] + 0.06);
+    foot.position.set(an[0], an[1] - 0.03, an[2] + 0.055);
     const shz = (an[2] - kn[2]) / (Math.hypot(an[0] - kn[0], an[1] - kn[1], an[2] - kn[2]) || 1);
     foot.rotation.set(Math.PI / 2 + Math.max(-0.6, Math.min(0.9, shz * 1.2)), 0, 0);
-    foot.scale.set(1, 1, 0.62);
+    foot.scale.set(1, 1, 0.6);
   }
 }
 
@@ -268,9 +344,9 @@ export class AvatarView {
     scene.add(back);
 
     this.makeStage();
-    this.core = coreMaterial();
-    this.sole = coreMaterial();
-    this.rig = makeRig(this.core, this.sole);
+    this.core = lightBodyMaterial();
+    this.shell = shellMaterial(this.core);
+    this.rig = makeRig(this.core, this.shell);
     scene.add(this.rig.group);
     this.ghostMat = ghostMaterial();
     this.ghost = makeRig(this.ghostMat);
@@ -351,7 +427,8 @@ export class AvatarView {
         void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 2.0);
           float a = strength * edge * smoothstep(0.0, 0.25, vY) * (0.55 + 0.45 * vY);
           gl_FragColor = vec4(color * a, 1.0); }`,
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      // back faces only: the beam stands behind the dancer and never washes over the body
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
     });
     this.cone = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 1.25, H, 64, 1, true), this.coneMat);
     this.cone.position.y = FLOOR_Y + H / 2;
@@ -386,8 +463,8 @@ export class AvatarView {
     this.scene.add(this.halo);
 
     this.trails = {
-      lWr: new Trail(COLORS.signal, 24, 0.012), rWr: new Trail(COLORS.signal, 24, 0.012),
-      lAn: new Trail(COLORS.signal, 16, 0.014), rAn: new Trail(COLORS.signal, 16, 0.014),
+      lWr: new Trail(TOP, 30, 0.022), rWr: new Trail(TOP, 30, 0.022),
+      lAn: new Trail(COLORS.signal, 18, 0.016), rAn: new Trail(COLORS.signal, 18, 0.016),
     };
     for (const t of Object.values(this.trails)) { t.mesh.visible = false; this.scene.add(t.mesh); }
 
@@ -395,7 +472,7 @@ export class AvatarView {
     const geo = new THREE.BufferGeometry();
     this.dust = { n: N, pos: new Float32Array(N * 3), vel: new Float32Array(N * 3), life: new Float32Array(N), next: 0 };
     geo.setAttribute('position', new THREE.BufferAttribute(this.dust.pos, 3));
-    this.dustPoints = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#d9fbff', size: 0.03, map: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.dustPoints = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#d9fbff', size: 0.04, map: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.dustPoints.frustumCulled = false;
     this.dustPoints.visible = false;
     this.scene.add(this.dustPoints);
@@ -410,14 +487,22 @@ export class AvatarView {
     if (this.gold || this.level >= 9) return COLORS.gold;
     return this.tint || COLORS.signal;
   }
+  /** The colour the body rises into toward the head. */
+  topColor() {
+    if (this.gold || this.level >= 9) return '#FFF0C2';
+    if (this.tint) return '#' + new THREE.Color(this.tint).lerp(new THREE.Color('#ffffff'), 0.45).getHexString();
+    return TOP;
+  }
 
   applyRim() {
-    const c = this.rimColor();
-    this.core.userData.rim.value.set(c);
+    const c = this.rimColor(), top = this.topColor();
+    this.core.uniforms.rimColor.value.set(c);
+    this.core.uniforms.topColor.value.set(top);
     this.halo.material.color.set(c);
     this.aura.material.color.set(c);
-    for (const t of Object.values(this.trails)) t.mat.uniforms.color.value.set(c);
-    this.sole.userData.rim.value.set(c);
+    this.trails.lWr.mat.uniforms.color.value.set(top); this.trails.rWr.mat.uniforms.color.value.set(top);
+    this.trails.lAn.mat.uniforms.color.value.set(c); this.trails.rAn.mat.uniforms.color.value.set(c);
+    this.dustPoints.material.color.set(top);
     this.ghostMat.uniforms.color.value.set(this.ghostMode === 'future' || this.gold ? COLORS.gold : '#ffffff');
   }
 
@@ -426,14 +511,16 @@ export class AvatarView {
     this.level = Math.max(1, Math.min(10, level));
     const L = this.level;
     const rm = this.reducedMotion;
-    this.trails.lWr.mesh.visible = this.trails.rWr.mesh.visible = L >= 2 && !rm;
-    this.sole.emissive = new THREE.Color(L >= 3 ? COLORS.signal : '#000000');
-    this.sole.emissiveIntensity = L >= 3 ? 0.9 : 0;
-    this.auraLevel = L >= 4 ? 0.16 : 0.0;
+    // level 1 already has its signature: hand trails and sparks on the beat. Levels add more light.
+    this.trails.lWr.mesh.visible = this.trails.rWr.mesh.visible = !rm;
+    this.trails.lWr.width = this.trails.rWr.width = L >= 2 ? 0.03 : 0.018;
+    this.shell.uniforms.thick.value = L >= 3 ? 0.015 : 0.012;
+    this.auraLevel = L >= 4 ? 0.16 : 0.05;
     this.trails.lAn.mesh.visible = this.trails.rAn.mesh.visible = L >= 5 && !rm;
     this.poolMat.opacity = L >= 6 ? 0.8 : 0.5;
     this.halo.visible = L >= 7;
-    this.dustPoints.visible = L >= 8 && !rm;
+    this.dustPoints.visible = !rm;
+    this.sparks = L >= 8 ? 6 : 3;
     this.baseRim = 1.0 + ((L - 1) / 9) * 0.6;
     if (this.bloomPass) this.bloomPass.strength = 0.7 + L * 0.02;
     this.applyRim();
@@ -504,7 +591,8 @@ export class AvatarView {
   beat(strength = 1) {
     this.beatPulse = strength;
     this.ringT = 0;
-    if (this.dustPoints.visible && this.lastJoints) for (const k of ['lWr', 'rWr']) this.burst(this.lastJoints[k], 5);
+    // sparks: every bar start from level 1, every beat from level 8
+    if (this.dustPoints.visible && this.lastJoints && (strength >= 1 || this.level >= 8)) for (const k of ['lWr', 'rWr']) this.burst(this.lastJoints[k], this.sparks || 3);
   }
 
   burst(p, n) {
@@ -563,8 +651,10 @@ export class AvatarView {
     // rim: level, lock-in, short spikes on Perfect
     this.rimBoost += (this.rimBoostTarget - this.rimBoost) * Math.min(1, dt * 4);
     this.rimSpike = Math.max(0, this.rimSpike - dt * 2);
-    this.core.userData.rimStrength.value = this.baseRim * this.rimBoost + this.rimSpike;
-    this.sole.userData.rimStrength.value = this.core.userData.rimStrength.value;
+    this.core.uniforms.rimStrength.value = this.baseRim * this.rimBoost + this.rimSpike;
+    this.core.uniforms.time.value = this.time;
+    this.core.uniforms.pulse.value = rm ? 0 : this.beatPulse;
+    this.core.uniforms.flow.value = rm ? 0 : 1;
     // the guide's opacity eases
     this.ghostOpacity += (this.ghostTarget - this.ghostOpacity) * Math.min(1, dt * 3);
     this.ghostMat.uniforms.opacity.value = this.ghostMode === 'future' ? 0.13 : this.ghostOpacity;

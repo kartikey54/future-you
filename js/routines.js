@@ -4,6 +4,7 @@
 // Angles are in degrees.
 //   arm: sh = shoulder angle from hanging down (0) through out to the side (90) to straight up (180)
 //        el = elbow bend (0 = straight), fwd = how much the arm points toward the viewer (0..1)
+//        inw = forearm folds across the body (0..1), so the hands meet in front (clap, hug)
 //   leg: out = hip angle out to the side, lift = knee lift toward the viewer (0..90), kn = knee bend
 //   lean = torso lean (+ toward screen right), shift = hips shift in metres (+ right), bob = vertical (m)
 
@@ -27,9 +28,9 @@ export const MOVES = {
     impact: 'low',
     keys: [
       { t: 0, L: { sh: 100, el: 10 }, R: { sh: 100, el: 10 }, lL: { out: 16 }, lR: { out: 4 }, shift: -0.12, bob: -0.02 },
-      { t: 1, L: { sh: 70, el: 95, fwd: 0.9 }, R: { sh: 70, el: 95, fwd: 0.9 }, lL: { out: 4 }, lR: { out: 4, kn: 25 }, shift: -0.14, bob: 0.0 },
+      { t: 1, L: { sh: 38, el: 92, fwd: 0.85, inw: 1 }, R: { sh: 38, el: 92, fwd: 0.85, inw: 1 }, lL: { out: 4 }, lR: { out: 4, kn: 25 }, shift: -0.14, bob: 0.0 },
       { t: 2, L: { sh: 100, el: 10 }, R: { sh: 100, el: 10 }, lL: { out: 4 }, lR: { out: 16 }, shift: 0.12, bob: -0.02 },
-      { t: 3, L: { sh: 70, el: 95, fwd: 0.9 }, R: { sh: 70, el: 95, fwd: 0.9 }, lL: { out: 4, kn: 25 }, lR: { out: 4 }, shift: 0.14, bob: 0.0 },
+      { t: 3, L: { sh: 38, el: 92, fwd: 0.85, inw: 1 }, R: { sh: 38, el: 92, fwd: 0.85, inw: 1 }, lL: { out: 4, kn: 25 }, lR: { out: 4 }, shift: 0.14, bob: 0.0 },
     ],
   },
   reachUp: {
@@ -51,7 +52,7 @@ export const MOVES = {
     impact: 'low',
     keys: [
       { t: 0, L: { sh: 95, el: 5 }, R: { sh: 95, el: 5 }, lL: { out: 8 }, lR: { out: 8 }, bob: 0.01 },
-      { t: 2, L: { sh: 80, el: 100, fwd: 0.9 }, R: { sh: 80, el: 100, fwd: 0.9 }, lL: { out: 4, kn: 15 }, lR: { out: 4, kn: 15 }, bob: -0.04 },
+      { t: 2, L: { sh: 62, el: 88, fwd: 0.8, inw: 0.9 }, R: { sh: 62, el: 88, fwd: 0.8, inw: 0.9 }, lL: { out: 4, kn: 15 }, lR: { out: 4, kn: 15 }, bob: -0.04 },
     ],
   },
   sideBend: {
@@ -175,7 +176,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 // smooth in-out so the coach never snaps
 const ease = (t) => t * t * (3 - 2 * t);
 
-const ARM0 = { sh: 12, el: 15, fwd: 0 };
+const ARM0 = { sh: 12, el: 15, fwd: 0, inw: 0 };
 const LEG0 = { out: 5, lift: 0, kn: 0 };
 
 function blendPart(a = {}, b = {}, t, base) {

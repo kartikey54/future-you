@@ -146,6 +146,11 @@ async function firstRun() {
   await shot(page, 'desk-12-progress');
   await page.click('#btn-close-progress');
   await waitScreen(page, 'home');
+  // after the first dance, the camera only opens on its own if you say yes
+  await page.waitForTimeout(500);
+  check(await page.isVisible('#auto-ask'), 'returning home asks before opening the camera on visits');
+  await page.click('#btn-auto-yes');
+  await page.waitForTimeout(300);
   const storage = await o.ctx.storageState();
   closeOut('first run', o);
   await o.browser.close();
